@@ -6,7 +6,7 @@ on:
   workflow_dispatch: {}
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-episode:
@@ -29,14 +29,25 @@ jobs:
       - name: Generate and save MP3
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OUT_DIR: mp3_out
+          OUT_DIR: episodes
         run: python scripts/fai_episodio.py
+
+      - name: Update RSS feed
+        run: python scripts/aggiorna_feed.py
+
+      - name: Commit and push MP3 + feed.xml
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add episodes/*.mp3 feed.xml
+          git diff --cached --quiet || git commit -m "Aggiunto episodio giornaliero e aggiornato feed RSS"
+          git push
 
       - name: Upload MP3 artifact
         uses: actions/upload-artifact@v4
         with:
           name: algoritmo-e-realta-mp3
-          path: mp3_out/*.mp3
+          path: episodes/*.mp3
           retention-days: 14
 
       - name: Send MP3 via email
@@ -49,9 +60,9 @@ jobs:
           import glob, os, smtplib
           from email.message import EmailMessage
 
-          files = sorted(glob.glob("mp3_out/*.mp3"))
+          files = sorted(glob.glob("episodes/*.mp3"))
           if not files:
-              raise RuntimeError("Nessun file MP3 trovato in mp3_out/")
+              raise RuntimeError("Nessun file MP3 trovato in episodes/")
 
           mp3_path = files[-1]
           msg = EmailMessage()
