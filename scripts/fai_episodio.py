@@ -17,35 +17,78 @@ pronto da pubblicare senza intoppi.
 """
 
 OUT_DIR = pathlib.Path(os.environ.get("OUT_DIR", "mp3_out"))
-MODEL_TTS = os.environ.get("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
+PREFERRED_MODELS = [
+    os.environ.get("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts"),
+    "gemini-2.5-flash-native-audio-preview-12-2025",
+    "gemini-2.0-flash-exp",
+]
 VOICE = os.environ.get("GEMINI_TTS_VOICE", "Charon")
 
 
-def _synthesize(client: genai.Client, full_text: str):
+def _discover_audio_models(client: genai.Client) -> list[str]:
+    found = []
+    try:
+        for m in client.models.list():
+            name = (getattr(m, "name", "") or "").replace("models/", "")
+            if any(k in name.lower() for k in ("tts", "audio", "flash")):
+                if name not in found:
+                    found.append(name)
+    except Exception:
+        pass
+    return found
+
+
+def _try_generate(client: genai.Client, model: str, full_text: str):
+    config_with_voice = types.GenerateContentConfig(
+        response_modalities=["AUDIO"],
+        speech_config=types.SpeechConfig(
+            voice_config=types.VoiceConfig(
+                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=VOICE)
+            )
+        ),
+    )
     try:
         return client.models.generate_content(
-            model=MODEL_TTS,
+            model=model,
             contents=full_text,
-            config=types.GenerateContentConfig(
-                response_modalities=["AUDIO"],
-                speech_config=types.SpeechConfig(
-                    voice_config=types.VoiceConfig(
-                        prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=VOICE)
-                    )
-                ),
-            ),
+            config=config_with_voice,
         )
     except ClientError as exc:
-        if "speechConfig" not in str(exc):
-            raise
-        # Fallback per modelli/endpoint che non accettano speechConfig in generation_config
-        return client.models.generate_content(
-            model=MODEL_TTS,
-            contents=full_text,
-            config=types.GenerateContentConfig(
-                response_modalities=["AUDIO"],
-            ),
-        )
+        msg = str(exc)
+        if "speechConfig" in msg or "INVALID_ARGUMENT" in msg:
+            return client.models.generate_content(
+                model=model,
+                contents=full_text,
+                config=types.GenerateContentConfig(response_modalities=["AUDIO"]),
+            )
+        raise
+
+
+def _synthesize_with_fallback(api_key: str, full_text: str):
+    candidates = [m for m in PREFERRED_MODELS if m]
+    last_err = None
+
+    for api_ver in ("v1beta", "v1alpha"):
+        client = genai.Client(api_key=api_key, http_options={"api_version": api_ver})
+        discovered = _discover_audio_models(client)
+        ordered = []
+        for m in candidates + discovered:
+            if m not in ordered:
+                ordered.append(m)
+
+        for model in ordered:
+            try:
+                resp = _try_generate(client, model, full_text)
+                parts = resp.candidates[0].content.parts if resp.candidates else []
+                inline = next((p.inline_data for p in parts if getattr(p, "inline_data", None)), None)
+                if inline and inline.data:
+                    print(f"Uso modello TTS: {model} (api_version={api_ver})")
+                    return inline
+            except Exception as exc:
+                last_err = exc
+                continue
+
+    raise RuntimeError(f"Nessun modello TTS/AUDIO disponibile per la chiave. Ultimo errore: {last_err}")
 
 
 def main() -> None:
@@ -54,12 +97,12 @@ def main() -> None:
         raise RuntimeError("Manca GEMINI_API_KEY nell'ambiente.")
 
     full_text = OPENING + " ".join(SCRIPT_BODY.split())
-    client = genai.Client(api_key=api_key)
-    resp = _synthesize(client, full_text)
+    if OPENING.strip() not in full_text:
+        raise RuntimeError("Apertura obbligatoria mancante.")
 
-    part = resp.candidates[0].content.parts[0].inline_data
-    audio_bytes = part.data
-    mime = (part.mime_type or "").lower()
+    inline = _synthesize_with_fallback(api_key, full_text)
+    audio_bytes = inline.data
+    mime = (inline.mime_type or "").lower()
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     today = datetime.date.today().strftime("%Y%m%d")
