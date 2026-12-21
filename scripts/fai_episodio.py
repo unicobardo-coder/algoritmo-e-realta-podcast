@@ -6,6 +6,7 @@ import tempfile
 import wave
 from google import genai
 from google.genai import types
+from google.genai.errors import ClientError
 
 OPENING = "Questo è un podcast di Luigi Schiavello. Se ti piace metti mi piace o segui. "
 
@@ -16,8 +17,35 @@ pronto da pubblicare senza intoppi.
 """
 
 OUT_DIR = pathlib.Path(os.environ.get("OUT_DIR", "mp3_out"))
-MODEL_TTS = "gemini-2.5-flash-preview-tts"
-VOICE = "Charon"
+MODEL_TTS = os.environ.get("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
+VOICE = os.environ.get("GEMINI_TTS_VOICE", "Charon")
+
+
+def _synthesize(client: genai.Client, full_text: str):
+    try:
+        return client.models.generate_content(
+            model=MODEL_TTS,
+            contents=full_text,
+            config=types.GenerateContentConfig(
+                response_modalities=["AUDIO"],
+                speech_config=types.SpeechConfig(
+                    voice_config=types.VoiceConfig(
+                        prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=VOICE)
+                    )
+                ),
+            ),
+        )
+    except ClientError as exc:
+        if "speechConfig" not in str(exc):
+            raise
+        # Fallback per modelli/endpoint che non accettano speechConfig in generation_config
+        return client.models.generate_content(
+            model=MODEL_TTS,
+            contents=full_text,
+            config=types.GenerateContentConfig(
+                response_modalities=["AUDIO"],
+            ),
+        )
 
 
 def main() -> None:
@@ -26,20 +54,8 @@ def main() -> None:
         raise RuntimeError("Manca GEMINI_API_KEY nell'ambiente.")
 
     full_text = OPENING + " ".join(SCRIPT_BODY.split())
-
     client = genai.Client(api_key=api_key)
-    resp = client.models.generate_content(
-        model=MODEL_TTS,
-        contents=full_text,
-        config=types.GenerateContentConfig(
-            response_modalities=["AUDIO"],
-            speech_config=types.SpeechConfig(
-                voice_config=types.VoiceConfig(
-                    prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=VOICE)
-                )
-            ),
-        ),
-    )
+    resp = _synthesize(client, full_text)
 
     part = resp.candidates[0].content.parts[0].inline_data
     audio_bytes = part.data
