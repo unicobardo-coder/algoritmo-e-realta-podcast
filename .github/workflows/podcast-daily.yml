@@ -2,7 +2,7 @@ name: Daily Podcast MP3
 
 on:
   schedule:
-    - cron: "0 7 * * *"
+    - cron: "0 6 * * *"   # 07:00 CET (ora solare); in CEST usa "0 5 * * *"
   workflow_dispatch: {}
 
 permissions:
@@ -38,3 +38,38 @@ jobs:
           name: algoritmo-e-realta-mp3
           path: mp3_out/*.mp3
           retention-days: 14
+
+      - name: Send MP3 via email
+        env:
+          SMTP_EMAIL: ${{ secrets.SMTP_EMAIL }}
+          SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+        run: |
+          python - <<'EOF'
+          import glob, os, smtplib
+          from email.message import EmailMessage
+
+          files = sorted(glob.glob("mp3_out/*.mp3"))
+          if not files:
+              raise RuntimeError("Nessun file MP3 trovato in mp3_out/")
+
+          mp3_path = files[-1]
+          msg = EmailMessage()
+          msg["Subject"] = f"Algoritmo e Realtà - {os.path.basename(mp3_path)}"
+          msg["From"] = os.environ["SMTP_EMAIL"]
+          msg["To"] = os.environ["MAIL_TO"]
+          msg.set_content("In allegato l'episodio giornaliero del podcast Algoritmo e Realtà.")
+
+          with open(mp3_path, "rb") as f:
+              msg.add_attachment(
+                  f.read(),
+                  maintype="audio",
+                  subtype="mpeg",
+                  filename=os.path.basename(mp3_path),
+              )
+
+          with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
+              smtp.login(os.environ["SMTP_EMAIL"], os.environ["SMTP_APP_PASSWORD"])
+              smtp.send_message(msg)
+          print("Email inviata con allegato:", mp3_path)
+          EOF
