@@ -8,6 +8,13 @@
     <itunes:author>Luigi Schiavello</itunes:author>
     <atom:link href="https://TUO-USERNAME.github.io/NOME-REPO/feed.xml" rel="self" type="application/rss+xml" />
     <item>
+      <title>Algoritmo e Realtà - 24/12/2026</title>
+      <description>Questo è un podcast di Luigi Schiavello. Se ti piace metti mi piace o segui.</description>
+      <pubDate>Thu, 24 Dec 2026 06:00:00 +0000</pubDate>
+      <guid isPermaLink="false">20261224_algoritmo-e-realta.mp3</guid>
+      <enclosure url="https://TUO-USERNAME.github.io/NOME-REPO/episodes/20261224_algoritmo-e-realta.mp3" length="452780" type="audio/mpeg" />
+    </item>
+    <item>
       <title>Algoritmo e Realtà - 23/12/2026</title>
       <description>Questo è un podcast di Luigi Schiavello. Se ti piace metti mi piace o segui.</description>
       <pubDate>Wed, 23 Dec 2026 06:00:00 +0000</pubDate>
