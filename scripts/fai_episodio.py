@@ -20,7 +20,6 @@ AUDIO_DIR = Path(os.environ.get("AUDIO_DIR", "audio"))
 
 TEXT_MODEL = os.environ.get("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
 TTS_MODEL = os.environ.get("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
-TTS_VOICE = os.environ.get("GEMINI_TTS_VOICE", "Aoede")
 
 MAX_INTRO_SEC = float(os.environ.get("MAX_INTRO_SEC", "30"))
 MAX_OUTRO_SEC = float(os.environ.get("MAX_OUTRO_SEC", "10"))
@@ -287,11 +286,6 @@ def main() -> None:
                 contents=f"Leggi in italiano in modo naturale e chiaro:\n{chunk}",
                 config=types.GenerateContentConfig(
                     response_modalities=["AUDIO"],
-                    speech_config=types.SpeechConfig(
-                        voice_config=types.VoiceConfig(
-                            prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=TTS_VOICE)
-                        )
-                    ),
                 ),
             )
             wav_path = tmp_path / f"chunk_{i:03d}.wav"
