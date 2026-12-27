@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  PODCAST_BASE_URL: "https://unicobardo-coder.github.io/TUO-REPO"
+  PODCAST_BASE_URL: "https://unicobardo-coder.github.io/algoritmo-e-realta-podcast"
   GEMINI_TEXT_MODEL: "gemini-3.5-flash-lite"
   GEMINI_TTS_MODEL: "gemini-2.5-flash-preview-tts"
   GEMINI_TTS_VOICE: "Aoede"
