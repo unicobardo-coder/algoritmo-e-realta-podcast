@@ -211,22 +211,29 @@ def prepare_stinger(source_path: Path, out_wav: Path, max_sec: float, fallback_f
     return actual
 
 
+def normalize_wav_for_concat(src_wav: Path, dst_wav: Path) -> None:
+    run_cmd(
+        [
+            "ffmpeg", "-y",
+            "-i", str(src_wav),
+            "-af", "aresample=24000,aformat=sample_fmts=s16:channel_layouts=mono",
+            str(dst_wav),
+        ]
+    )
+
+
 def assemble_episode(intro_wav: Path, body_wavs: list[Path], outro_wav: Path, out_mp3: Path) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
-        body_merged = tmp_path / "body.wav"
-        list_body = tmp_path / "body_list.txt"
-        list_body.write_text(
-            "\n".join(f"file '{w.resolve()}'" for w in body_wavs),
-            encoding="utf-8",
-        )
-        run_cmd(
-            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(list_body), "-c", "copy", str(body_merged)]
-        )
+        normalized_parts: list[Path] = []
+        for idx, wav in enumerate([intro_wav, *body_wavs, outro_wav], start=1):
+            norm = tmp_path / f"norm_{idx:03d}.wav"
+            normalize_wav_for_concat(wav, norm)
+            normalized_parts.append(norm)
 
         list_all = tmp_path / "all_list.txt"
         list_all.write_text(
-            "\n".join(f"file '{p.resolve()}'" for p in [intro_wav, body_merged, outro_wav]),
+            "\n".join(f"file '{p.resolve()}'" for p in normalized_parts),
             encoding="utf-8",
         )
         merged_all = tmp_path / "merged_all.wav"
@@ -304,7 +311,7 @@ def main() -> None:
             def _tts_call():
                 return client.models.generate_content(
                     model=TTS_MODEL,
-                    contents=f"Leggi in italiano in modo naturale e chiaro:\n{chunk}",
+                    contents=chunk,
                     config=types.GenerateContentConfig(
                         response_modalities=["AUDIO"],
                     ),
