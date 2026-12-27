@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from google import genai
@@ -18,13 +19,26 @@ PROMPTS_DIR = Path(os.environ.get("PROMPTS_DIR", "prompts"))
 OUT_DIR = Path(os.environ.get("OUT_DIR", "episodes"))
 AUDIO_DIR = Path(os.environ.get("AUDIO_DIR", "audio"))
 
-TEXT_MODEL = os.environ.get("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
+TEXT_MODEL = os.environ.get("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite")
 TTS_MODEL = os.environ.get("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
 
 MAX_INTRO_SEC = float(os.environ.get("MAX_INTRO_SEC", "30"))
 MAX_OUTRO_SEC = float(os.environ.get("MAX_OUTRO_SEC", "10"))
 MIN_TOTAL_SEC = float(os.environ.get("MIN_TOTAL_SEC", "240"))
 MIN_BODY_WORDS = int(os.environ.get("MIN_BODY_WORDS", "620"))
+
+
+def retry_call(func, *args, max_retries=3, backoff=2, **kwargs):
+    for attempt in range(max_retries):
+        try:
+            return func(*args, **kwargs)
+        except Exception as e:
+            if attempt == max_retries - 1:
+                print(f"Tentativi esauriti. Errore finale: {e}")
+                raise
+            sleep_time = backoff * (2 ** attempt)
+            print(f"Errore API (tentativo {attempt+1}/{max_retries}): {e}. Riprovo tra {sleep_time}s...")
+            time.sleep(sleep_time)
 
 
 def run_cmd(args: list[str], input_bytes: bytes | None = None) -> subprocess.CompletedProcess:
@@ -63,18 +77,21 @@ def load_prompt(name: str) -> str:
 
 
 def call_text(client: genai.Client, system_instruction: str, user_prompt: str) -> str:
-    resp = client.models.generate_content(
-        model=TEXT_MODEL,
-        contents=user_prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=system_instruction,
-            temperature=0.7,
-        ),
-    )
-    out = (resp.text or "").strip()
-    if not out:
-        raise RuntimeError("Risposta testuale vuota da Gemini.")
-    return out
+    def _do_call():
+        resp = client.models.generate_content(
+            model=TEXT_MODEL,
+            contents=user_prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system_instruction,
+                temperature=0.7,
+            ),
+        )
+        out = (resp.text or "").strip()
+        if not out:
+            raise RuntimeError("Risposta testuale vuota da Gemini.")
+        return out
+
+    return retry_call(_do_call)
 
 
 def ensure_opening(text: str) -> str:
@@ -281,13 +298,16 @@ def main() -> None:
 
         body_wavs: list[Path] = []
         for i, chunk in enumerate(chunks, start=1):
-            resp = client.models.generate_content(
-                model=TTS_MODEL,
-                contents=f"Leggi in italiano in modo naturale e chiaro:\n{chunk}",
-                config=types.GenerateContentConfig(
-                    response_modalities=["AUDIO"],
-                ),
-            )
+            def _tts_call():
+                return client.models.generate_content(
+                    model=TTS_MODEL,
+                    contents=f"Leggi in italiano in modo naturale e chiaro:\n{chunk}",
+                    config=types.GenerateContentConfig(
+                        response_modalities=["AUDIO"],
+                    ),
+                )
+            
+            resp = retry_call(_tts_call)
             wav_path = tmp_path / f"chunk_{i:03d}.wav"
             pcm_to_wav(extract_pcm(resp), wav_path)
             body_wavs.append(wav_path)
