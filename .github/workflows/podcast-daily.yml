@@ -9,8 +9,8 @@ permissions:
   contents: write
 
 env:
-  PODCAST_BASE_URL: "https://TUO-USERNAME.github.io/TUO-REPO"
-  GEMINI_TEXT_MODEL: "gemini-2.5-flash"
+  PODCAST_BASE_URL: "https://unicobardo-coder.github.io/TUO-REPO"
+  GEMINI_TEXT_MODEL: "gemini-3.5-flash-lite"
   GEMINI_TTS_MODEL: "gemini-2.5-flash-preview-tts"
   GEMINI_TTS_VOICE: "Aoede"
 
