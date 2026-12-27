@@ -260,7 +260,10 @@ def main() -> None:
     p_supervisione = load_prompt("03_supervisione.md")
     p_lettura = load_prompt("04_lettura.md")
 
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(
+        api_key=api_key,
+        http_options={"api_version": "v1beta"},
+    )
 
     research = call_text(client, p_ricerca, f"Data: {today}. Prepara note di ricerca per la puntata di oggi.")
     draft = call_text(
@@ -306,7 +309,7 @@ def main() -> None:
                         response_modalities=["AUDIO"],
                     ),
                 )
-            
+
             resp = retry_call(_tts_call)
             wav_path = tmp_path / f"chunk_{i:03d}.wav"
             pcm_to_wav(extract_pcm(resp), wav_path)
