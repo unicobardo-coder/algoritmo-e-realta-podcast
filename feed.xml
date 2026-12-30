@@ -1,55 +1,32 @@
-<?xml version='1.0' encoding='utf-8'?>
-<rss xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"
+     xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"
+     xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>Algoritmo e Realtà</title>
     <link>https://unicobardo-coder.github.io/algoritmo-e-realta-podcast/</link>
     <language>it</language>
-    <description>Questo è un podcast di Luigi Schiavello. Se ti piace metti mi piace o segui.</description>
+    <description>Podcast quotidiano su intelligenza artificiale, automazione, ingegneria e realtà.</description>
+    <atom:link href="https://unicobardo-coder.github.io/algoritmo-e-realta-podcast/feed.xml" rel="self" type="application/rss+xml"/>
     <itunes:author>Luigi Schiavello</itunes:author>
     <itunes:owner>
-      <itunes:email>unicobardo@gmail.com</itunes:email>
+      <itunes:name>Luigi Schiavello</itunes:name>
+      <itunes:email>TUO_EMAIL@ESEMPIO.COM</itunes:email>
     </itunes:owner>
+    <itunes:explicit>false</itunes:explicit>
+    <itunes:category text="Technology"/>
+    <itunes:image href="https://unicobardo-coder.github.io/algoritmo-e-realta-podcast/audio/cover.jpg"/>
+
     <item>
-      <title>Algoritmo e Realtà — 30/12/2026</title>
-      <pubDate>Wed, 30 Dec 2026 06:00:00 +0000</pubDate>
-      <guid isPermaLink="false">20261230_algoritmo-e-realta.mp3</guid>
-      <enclosure url="https://unicobardo-coder.github.io/algoritmo-e-realta-podcast/episodes/20261230_algoritmo-e-realta.mp3" length="5353004" type="audio/mpeg" />
-    </item>
-    <item>
-      <title>Algoritmo e Realtà — 27/12/2026</title>
-      <pubDate>Sun, 27 Dec 2026 06:00:00 +0000</pubDate>
-      <guid isPermaLink="false">20261227_algoritmo-e-realta.mp3</guid>
-      <enclosure url="https://unicobardo-coder.github.io/algoritmo-e-realta-podcast/episodes/20261227_algoritmo-e-realta.mp3" length="6330284" type="audio/mpeg" />
-    </item>
-    <item>
-      <title>Algoritmo e Realtà — 26/12/2026</title>
-      <pubDate>Sat, 26 Dec 2026 06:00:00 +0000</pubDate>
-      <guid isPermaLink="false">20261226_algoritmo-e-realta.mp3</guid>
-      <enclosure url="https://unicobardo-coder.github.io/algoritmo-e-realta-podcast/episodes/20261226_algoritmo-e-realta.mp3" length="481004" type="audio/mpeg" />
-    </item>
-    <item>
-      <title>Algoritmo e Realtà — 25/12/2026</title>
-      <pubDate>Fri, 25 Dec 2026 06:00:00 +0000</pubDate>
-      <guid isPermaLink="false">20261225_algoritmo-e-realta.mp3</guid>
-      <enclosure url="https://unicobardo-coder.github.io/algoritmo-e-realta-podcast/episodes/20261225_algoritmo-e-realta.mp3" length="481580" type="audio/mpeg" />
-    </item>
-    <item>
-      <title>Algoritmo e Realtà — 24/12/2026</title>
-      <pubDate>Thu, 24 Dec 2026 06:00:00 +0000</pubDate>
-      <guid isPermaLink="false">20261224_algoritmo-e-realta.mp3</guid>
-      <enclosure url="https://unicobardo-coder.github.io/algoritmo-e-realta-podcast/episodes/20261224_algoritmo-e-realta.mp3" length="452780" type="audio/mpeg" />
-    </item>
-    <item>
-      <title>Algoritmo e Realtà — 23/12/2026</title>
-      <pubDate>Wed, 23 Dec 2026 06:00:00 +0000</pubDate>
-      <guid isPermaLink="false">20261223_algoritmo-e-realta.mp3</guid>
-      <enclosure url="https://unicobardo-coder.github.io/algoritmo-e-realta-podcast/episodes/20261223_algoritmo-e-realta.mp3" length="487340" type="audio/mpeg" />
-    </item>
-    <item>
-      <title>Algoritmo e Realtà — 22/12/2026</title>
-      <pubDate>Tue, 22 Dec 2026 06:00:00 +0000</pubDate>
-      <guid isPermaLink="false">20261222_algoritmo-e-realta.mp3</guid>
-      <enclosure url="https://unicobardo-coder.github.io/algoritmo-e-realta-podcast/episodes/20261222_algoritmo-e-realta.mp3" length="447020" type="audio/mpeg" />
+      <title>L'era degli agenti autonomi: architettura e transizione - Algoritmo e Realtà (Ep. 1)</title>
+      <description>Puntata dedicata ad agenti autonomi, affidabilità in produzione, verifica e controllo umano.</description>
+      <pubDate>Mon, 28 Dec 2026 07:00:00 +0000</pubDate>
+      <guid isPermaLink="false">algoritmo-e-realta-20261228</guid>
+      <enclosure url="https://unicobardo-coder.github.io/algoritmo-e-realta-podcast/episodes/20261228_algoritmo-e-realta.mp3"
+                 length="0"
+                 type="audio/mpeg"/>
+      <itunes:episodeType>full</itunes:episodeType>
+      <itunes:explicit>false</itunes:explicit>
     </item>
   </channel>
 </rss>
