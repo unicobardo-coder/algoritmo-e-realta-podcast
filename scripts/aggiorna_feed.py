@@ -17,7 +17,7 @@ FEED_PATH = Path(os.environ.get("FEED_PATH", "feed.xml"))
 
 PODCAST_TITLE = os.environ.get("PODCAST_TITLE", "Algoritmo e Realtà")
 PODCAST_AUTHOR = os.environ.get("PODCAST_AUTHOR", "Luigi Schiavello")
-PODCAST_EMAIL = os.environ.get("PODCAST_EMAIL", "TUO_EMAIL@ESEMPIO.COM")
+PODCAST_EMAIL = os.environ.get("PODCAST_EMAIL", "unicobardo@gmail.COM")
 PODCAST_DESCRIPTION = os.environ.get(
     "PODCAST_DESCRIPTION",
     "Podcast quotidiano su intelligenza artificiale, automazione, ingegneria e realtà.",
