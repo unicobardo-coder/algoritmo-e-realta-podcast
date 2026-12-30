@@ -1,339 +1,263 @@
 import datetime
-import json
+import io
 import os
 import re
 import subprocess
 import tempfile
 import time
+import wave
 from pathlib import Path
 
 from google import genai
 from google.genai import types
 
-OPENING = (
+OPENING_LINE = (
     "Questo è un podcast di Luigi Schiavello. "
     "Se ti piace metti mi piace o segui."
 )
 
-PROMPTS_DIR = Path(os.environ.get("PROMPTS_DIR", "prompts"))
-OUT_DIR = Path(os.environ.get("OUT_DIR", "episodes"))
-AUDIO_DIR = Path(os.environ.get("AUDIO_DIR", "audio"))
+PODCAST_TITLE = os.environ.get("PODCAST_TITLE", "Algoritmo e Realtà")
+TEXT_MODEL = os.environ.get("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
+TTS_MODEL = os.environ.get("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts")
+TTS_VOICE = os.environ.get("GEMINI_TTS_VOICE", "Puck")
 
-TEXT_MODEL = os.environ.get("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite")
-TTS_MODEL = os.environ.get("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
-
-MAX_INTRO_SEC = float(os.environ.get("MAX_INTRO_SEC", "30"))
-MAX_OUTRO_SEC = float(os.environ.get("MAX_OUTRO_SEC", "10"))
-MIN_TOTAL_SEC = float(os.environ.get("MIN_TOTAL_SEC", "240"))
-MIN_BODY_WORDS = int(os.environ.get("MIN_BODY_WORDS", "620"))
+EPISODES_DIR = Path(os.environ.get("EPISODES_DIR", "episodes"))
+MAX_CHUNK_CHARS = int(os.environ.get("TTS_MAX_CHARS", "2200"))
+CHUNK_PAUSE_SEC = float(os.environ.get("TTS_CHUNK_PAUSE_SEC", "25"))
+MIN_BODY_WORDS = int(os.environ.get("MIN_BODY_WORDS", "350"))
 
 
-def retry_call(func, *args, max_retries=3, backoff=2, **kwargs):
-    for attempt in range(max_retries):
+def parse_retry_delay(message: str, default_sec: float) -> float:
+    patterns = [
+        r"retry in\s+([0-9]+(?:\.[0-9]+)?)s",
+        r"retryDelay['\"]?\s*[:=]\s*['\"]?([0-9]+(?:\.[0-9]+)?)s",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, message, re.IGNORECASE)
+        if match:
+            return float(match.group(1)) + 3.0
+    return default_sec
+
+
+def retry_call(fn, *args, max_retries: int = 6, base_backoff: float = 10.0, **kwargs):
+    for attempt in range(1, max_retries + 1):
         try:
-            return func(*args, **kwargs)
-        except Exception as e:
-            if attempt == max_retries - 1:
-                print(f"Tentativi esauriti. Errore finale: {e}")
+            return fn(*args, **kwargs)
+        except Exception as exc:
+            msg = str(exc)
+            is_quota_daily = (
+                "GenerateRequestsPerDay" in msg
+                or "per day limit exceeded" in msg.lower()
+            )
+            is_429 = "429" in msg or "RESOURCE_EXHAUSTED" in msg
+            is_503 = "503" in msg or "UNAVAILABLE" in msg
+
+            if is_quota_daily:
+                raise RuntimeError(
+                    "Quota giornaliera Gemini esaurita (RPD). Riprova dopo il reset."
+                ) from exc
+
+            if not (is_429 or is_503) or attempt == max_retries:
                 raise
-            sleep_time = backoff * (2 ** attempt)
-            print(f"Errore API (tentativo {attempt+1}/{max_retries}): {e}. Riprovo tra {sleep_time}s...")
-            time.sleep(sleep_time)
 
-
-def run_cmd(args: list[str], input_bytes: bytes | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        args,
-        input=input_bytes,
-        check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-
-
-def probe_duration_sec(media_path: Path) -> float:
-    res = run_cmd(
-        [
-            "ffprobe",
-            "-v", "error",
-            "-show_entries", "format=duration",
-            "-of", "json",
-            str(media_path),
-        ]
-    )
-    data = json.loads(res.stdout.decode("utf-8"))
-    dur = float(data["format"]["duration"])
-    if dur <= 0:
-        raise RuntimeError(f"Durata non valida per {media_path}")
-    return dur
-
-
-def load_prompt(name: str) -> str:
-    path = PROMPTS_DIR / name
-    text = path.read_text(encoding="utf-8").strip()
-    if not text:
-        raise RuntimeError(f"Prompt vuoto o mancante: {path}")
-    return text
-
-
-def call_text(client: genai.Client, system_instruction: str, user_prompt: str) -> str:
-    def _do_call():
-        resp = client.models.generate_content(
-            model=TEXT_MODEL,
-            contents=user_prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=system_instruction,
-                temperature=0.7,
-            ),
-        )
-        out = (resp.text or "").strip()
-        if not out:
-            raise RuntimeError("Risposta testuale vuota da Gemini.")
-        return out
-
-    return retry_call(_do_call)
-
-
-def ensure_opening(text: str) -> str:
-    cleaned = text.strip()
-    if not cleaned.startswith(OPENING):
-        cleaned = f"{OPENING} {cleaned}".strip()
-    return cleaned
-
-
-def expand_script_if_too_short(
-    client: genai.Client,
-    p_scrittura: str,
-    p_supervisione: str,
-    p_lettura: str,
-    script: str,
-    today: str,
-) -> str:
-    words = len(re.findall(r"\b\w+\b", script))
-    if words >= MIN_BODY_WORDS:
-        return script
-
-    expanded = call_text(
-        client,
-        p_scrittura,
-        (
-            f"Data: {today}. Il copione attuale è troppo corto ({words} parole) per durare almeno 4 minuti.\n"
-            f"Espandilo mantenendo l'apertura esatta '{OPENING}', aggiungendo esempi concreti, "
-            f"confronti tecnici e una sintesi finale, senza ripetizioni vuote.\n\nCopione:\n{script}"
-        ),
-    )
-    supervised = call_text(
-        client,
-        p_supervisione,
-        f"Controlla completezza, coerenza e apertura '{OPENING}':\n\n{expanded}",
-    )
-    reading = call_text(
-        client,
-        p_lettura,
-        f"Adatta per TTS senza markdown/elenchi, apertura '{OPENING}':\n\n{supervised}",
-    )
-    return ensure_opening(reading)
-
-
-def split_chunks(text: str, max_chars: int = 700) -> list[str]:
-    paras = [p.strip() for p in re.split(r"\n\s*\n+", text) if p.strip()]
-    chunks: list[str] = []
-    buf = ""
-
-    for p in paras:
-        if len(p) > max_chars:
-            for s in re.split(r"(?<=[.!?])\s+", p):
-                if len(buf) + len(s) + 1 <= max_chars:
-                    buf = f"{buf} {s}".strip()
-                else:
-                    if buf:
-                        chunks.append(buf)
-                    buf = s
-        else:
-            if len(buf) + len(p) + 2 <= max_chars:
-                buf = f"{buf}\n\n{p}".strip()
+            if is_429:
+                wait_sec = parse_retry_delay(msg, max(25.0, base_backoff * attempt))
             else:
-                if buf:
-                    chunks.append(buf)
-                buf = p
-    if buf:
-        chunks.append(buf)
+                wait_sec = min(120.0, base_backoff * (2 ** (attempt - 1)))
+
+            print(
+                f"[retry {attempt}/{max_retries}] Errore temporaneo "
+                f"({'429' if is_429 else '503'}), attendo {wait_sec:.1f}s..."
+            )
+            time.sleep(wait_sec)
+
+
+def ensure_opening(script_text: str) -> str:
+    cleaned = script_text.strip()
+    cleaned = re.sub(
+        r"^(Questo è un podcast di Luigi Schiavello\.\s*Se ti piace metti mi piace o segui\.\s*)+",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    ).strip()
+    return f"{OPENING_LINE}\n\n{cleaned}"
+
+
+def split_chunks(text: str, max_chars: int = MAX_CHUNK_CHARS) -> list[str]:
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text.strip()) if p.strip()]
+    chunks: list[str] = []
+    current = ""
+
+    for para in paragraphs:
+        if len(para) > max_chars:
+            sentences = re.split(r"(?<=[.!?])\s+", para)
+            for sent in sentences:
+                candidate = f"{current} {sent}".strip() if current else sent
+                if len(candidate) <= max_chars:
+                    current = candidate
+                else:
+                    if current:
+                        chunks.append(current)
+                    current = sent
+            continue
+
+        candidate = f"{current}\n\n{para}".strip() if current else para
+        if len(candidate) <= max_chars:
+            current = candidate
+        else:
+            if current:
+                chunks.append(current)
+            current = para
+
+    if current:
+        chunks.append(current)
+
     return chunks
 
 
-def extract_pcm(response) -> bytes:
-    for cand in getattr(response, "candidates", None) or []:
+def generate_script(client: genai.Client, today_str: str) -> tuple[str, str]:
+    prompt = (
+        f"Scrivi una puntata quotidiana in italiano del podcast '{PODCAST_TITLE}' "
+        f"per la data {today_str}. Argomenti: intelligenza artificiale, automazione, "
+        "ingegneria, affidabilità dei sistemi e impatto reale. "
+        "Stile chiaro, diretto, naturale per l'ascolto (circa 4-5 minuti, almeno "
+        f"{MIN_BODY_WORDS} parole). Non usare elenchi puntati, markdown o "
+        "istruzioni di regia. Rispondi esattamente con questo formato:\n"
+        "TITOLO: <titolo breve>\n"
+        "TESTO:\n<copione completo>"
+    )
+
+    def _call_text():
+        return client.models.generate_content(
+            model=TEXT_MODEL,
+            contents=prompt,
+        )
+
+    response = retry_call(_call_text)
+    raw = (response.text or "").strip()
+
+    title = f"{PODCAST_TITLE} ({today_str})"
+    body = raw
+
+    title_match = re.search(r"^TITOLO:\s*(.+)$", raw, re.MULTILINE)
+    body_match = re.search(r"^TESTO:\s*\n([\s\S]+)$", raw, re.MULTILINE)
+    if title_match:
+        title = title_match.group(1).strip()
+    if body_match:
+        body = body_match.group(1).strip()
+
+    full_script = ensure_opening(body)
+    return title, full_script
+
+
+def pcm_or_wav_to_wav_bytes(data: bytes, mime_type: str = "") -> bytes:
+    if data[:4] == b"RIFF":
+        return data
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(24000)
+        wf.writeframes(data)
+    return buf.getvalue()
+
+
+def tts_chunk_to_wav(client: genai.Client, text: str) -> bytes:
+    def _tts_call():
+        return client.models.generate_content(
+            model=TTS_MODEL,
+            contents=text,
+            config=types.GenerateContentConfig(
+                response_modalities=["AUDIO"],
+                speech_config=types.SpeechConfig(
+                    voice_config=types.VoiceConfig(
+                        prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                            voice_name=TTS_VOICE
+                        )
+                    )
+                ),
+            ),
+        )
+
+    response = retry_call(_tts_call)
+    candidates = response.candidates or []
+    for cand in candidates:
         content = getattr(cand, "content", None)
-        for part in getattr(content, "parts", None) or []:
+        parts = getattr(content, "parts", None) or []
+        for part in parts:
             inline = getattr(part, "inline_data", None)
-            if inline and isinstance(getattr(inline, "data", None), bytes):
-                return inline.data
-    raise RuntimeError("Audio assente nella risposta TTS.")
+            if inline and getattr(inline, "data", None):
+                raw_bytes = inline.data
+                if isinstance(raw_bytes, str):
+                    import base64
+                    raw_bytes = base64.b64decode(raw_bytes)
+                mime = getattr(inline, "mime_type", "") or ""
+                return pcm_or_wav_to_wav_bytes(raw_bytes, mime)
+
+    raise RuntimeError("Nessun dato audio restituito dal modello TTS.")
 
 
-def pcm_to_wav(pcm: bytes, wav_path: Path, rate: int = 24000) -> None:
-    run_cmd(
-        [
-            "ffmpeg", "-y",
-            "-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0",
-            str(wav_path),
-        ],
-        input_bytes=pcm,
-    )
+def assemble_mp3(wav_paths: list[Path], output_mp3: Path) -> None:
+    output_mp3.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as concat_file:
+        for wav in wav_paths:
+            concat_file.write(f"file '{wav.resolve().as_posix()}'\n")
+        concat_path = Path(concat_file.name)
 
-
-def prepare_stinger(source_path: Path, out_wav: Path, max_sec: float, fallback_freq: float, fallback_sec: float) -> float:
-    if source_path.exists() and source_path.stat().st_size > 0:
-        run_cmd(
+    try:
+        subprocess.run(
             [
-                "ffmpeg", "-y",
-                "-i", str(source_path),
-                "-t", f"{max_sec:.2f}",
-                "-af", f"afade=t=in:st=0:d=0.4,afade=t=out:st={max(0.0, max_sec - 1.2):.2f}:d=1.2,aresample=24000,aformat=sample_fmts=s16:channel_layouts=mono",
-                str(out_wav),
-            ]
-        )
-    else:
-        dur = min(fallback_sec, max_sec)
-        run_cmd(
-            [
-                "ffmpeg", "-y",
-                "-f", "lavfi",
-                "-i", f"sine=frequency={fallback_freq}:duration={dur}",
-                "-af", f"volume=0.06,afade=t=in:st=0:d=0.5,afade=t=out:st={max(0.0, dur - 1.0):.2f}:d=1.0,aresample=24000,aformat=sample_fmts=s16:channel_layouts=mono",
-                str(out_wav),
-            ]
-        )
-
-    actual = probe_duration_sec(out_wav)
-    if actual > max_sec + 0.25:
-        raise RuntimeError(f"Stinger {out_wav.name} supera il limite ({actual:.1f}s > {max_sec:.1f}s)")
-    return actual
-
-
-def normalize_wav_for_concat(src_wav: Path, dst_wav: Path) -> None:
-    run_cmd(
-        [
-            "ffmpeg", "-y",
-            "-i", str(src_wav),
-            "-af", "aresample=24000,aformat=sample_fmts=s16:channel_layouts=mono",
-            str(dst_wav),
-        ]
-    )
-
-
-def assemble_episode(intro_wav: Path, body_wavs: list[Path], outro_wav: Path, out_mp3: Path) -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp_path = Path(tmp)
-        normalized_parts: list[Path] = []
-        for idx, wav in enumerate([intro_wav, *body_wavs, outro_wav], start=1):
-            norm = tmp_path / f"norm_{idx:03d}.wav"
-            normalize_wav_for_concat(wav, norm)
-            normalized_parts.append(norm)
-
-        list_all = tmp_path / "all_list.txt"
-        list_all.write_text(
-            "\n".join(f"file '{p.resolve()}'" for p in normalized_parts),
-            encoding="utf-8",
-        )
-        merged_all = tmp_path / "merged_all.wav"
-        run_cmd(
-            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(list_all), "-c", "copy", str(merged_all)]
-        )
-
-        run_cmd(
-            [
-                "ffmpeg", "-y",
-                "-i", str(merged_all),
-                "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+                "ffmpeg",
+                "-y",
+                "-f", "concat",
+                "-safe", "0",
+                "-i", str(concat_path),
                 "-codec:a", "libmp3lame",
                 "-b:a", "128k",
-                str(out_mp3),
-            ]
+                str(output_mp3),
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
         )
+    finally:
+        concat_path.unlink(missing_ok=True)
 
 
 def main() -> None:
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
-        raise RuntimeError("GEMINI_API_KEY mancante.")
+        raise RuntimeError("Variabile d'ambiente GEMINI_API_KEY mancante.")
 
-    today = datetime.date.today().isoformat()
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    out_mp3 = OUT_DIR / f"{today.replace('-', '')}_algoritmo-e-realta.mp3"
+    now = datetime.datetime.now(datetime.timezone.utc)
+    date_prefix = now.strftime("%Y%m%d")
+    today_label = now.strftime("%d/%m/%Y")
 
-    p_ricerca = load_prompt("01_ricerca.md")
-    p_scrittura = load_prompt("02_scrittura.md")
-    p_supervisione = load_prompt("03_supervisione.md")
-    p_lettura = load_prompt("04_lettura.md")
+    client = genai.Client(api_key=api_key)
+    title, script = generate_script(client, today_label)
 
-    client = genai.Client(
-        api_key=api_key,
-        http_options={"api_version": "v1beta"},
-    )
+    chunks = split_chunks(script, max_chars=MAX_CHUNK_CHARS)
+    print(f"Generazione audio in {len(chunks)} blocchi TTS (pausa {CHUNK_PAUSE_SEC}s)...")
 
-    research = call_text(client, p_ricerca, f"Data: {today}. Prepara note di ricerca per la puntata di oggi.")
-    draft = call_text(
-        client,
-        p_scrittura,
-        f"Data: {today}\nApertura obbligatoria: {OPENING}\nScrivi una puntata completa da almeno 650-850 parole.\n\nNote:\n{research}",
-    )
-    supervised = call_text(
-        client,
-        p_supervisione,
-        f"Revisiona la puntata del {today}. Mantieni l'apertura: {OPENING}\n\nBozza:\n{draft}",
-    )
-    reading = call_text(
-        client,
-        p_lettura,
-        f"Prepara per TTS mantenendo l'apertura: {OPENING}\n\nTesto:\n{supervised}",
-    )
-    final_script = ensure_opening(reading)
-    final_script = expand_script_if_too_short(
-        client, p_scrittura, p_supervisione, p_lettura, final_script, today
-    )
+    wav_paths: list[Path] = []
+    with tempfile.TemporaryDirectory() as tmp_dir_str:
+        tmp_dir = Path(tmp_dir_str)
+        for idx, chunk in enumerate(chunks, start=1):
+            wav_bytes = tts_chunk_to_wav(client, chunk)
+            wav_path = tmp_dir / f"chunk_{idx:03d}.wav"
+            wav_path.write_bytes(wav_bytes)
+            wav_paths.append(wav_path)
+            print(f"Blocco {idx}/{len(chunks)} completato.")
 
-    script_txt = OUT_DIR / f"{today.replace('-', '')}_algoritmo-e-realta.txt"
-    script_txt.write_text(final_script, encoding="utf-8")
+            if idx < len(chunks) and CHUNK_PAUSE_SEC > 0:
+                time.sleep(CHUNK_PAUSE_SEC)
 
-    chunks = split_chunks(final_script, max_chars=700)
+        mp3_path = EPISODES_DIR / f"{date_prefix}_algoritmo-e-realta.mp3"
+        assemble_mp3(wav_paths, mp3_path)
 
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp_path = Path(tmp)
-        intro_wav = tmp_path / "intro.wav"
-        outro_wav = tmp_path / "outro.wav"
-
-        intro_sec = prepare_stinger(AUDIO_DIR / "intro.mp3", intro_wav, MAX_INTRO_SEC, 220.0, 6.0)
-        outro_sec = prepare_stinger(AUDIO_DIR / "outro.mp3", outro_wav, MAX_OUTRO_SEC, 330.0, 4.0)
-
-        body_wavs: list[Path] = []
-        for i, chunk in enumerate(chunks, start=1):
-            def _tts_call():
-                return client.models.generate_content(
-                    model=TTS_MODEL,
-                    contents=chunk,
-                    config=types.GenerateContentConfig(
-                        response_modalities=["AUDIO"],
-                    ),
-                )
-
-            resp = retry_call(_tts_call)
-            wav_path = tmp_path / f"chunk_{i:03d}.wav"
-            pcm_to_wav(extract_pcm(resp), wav_path)
-            body_wavs.append(wav_path)
-
-        assemble_episode(intro_wav, body_wavs, outro_wav, out_mp3)
-
-    total_sec = probe_duration_sec(out_mp3)
-    if total_sec < MIN_TOTAL_SEC:
-        raise RuntimeError(
-            f"Episodio troppo corto: {total_sec:.1f}s (minimo richiesto {MIN_TOTAL_SEC:.0f}s)."
-        )
-
-    print(
-        f"OK: {out_mp3} | intro={intro_sec:.1f}s | outro={outro_sec:.1f}s | "
-        f"totale={total_sec:.1f}s | blocchi_tts={len(body_wavs)}"
-    )
+    txt_path = mp3_path.with_suffix(".txt")
+    txt_path.write_text(f"Titolo: {title}\n\n{script}\n", encoding="utf-8")
+    print(f"Episodio salvato in {mp3_path} e testo in {txt_path}.")
 
 
 if __name__ == "__main__":
