@@ -162,8 +162,25 @@ def pcm_or_wav_to_wav_bytes(data: bytes, mime_type: str = "") -> bytes:
     return buf.getvalue()
 
 
+def _extract_audio_bytes(response) -> bytes:
+    candidates = response.candidates or []
+    for cand in candidates:
+        content = getattr(cand, "content", None)
+        parts = getattr(content, "parts", None) or []
+        for part in parts:
+            inline = getattr(part, "inline_data", None)
+            if inline and getattr(inline, "data", None):
+                raw_bytes = inline.data
+                if isinstance(raw_bytes, str):
+                    import base64
+                    raw_bytes = base64.b64decode(raw_bytes)
+                mime = getattr(inline, "mime_type", "") or ""
+                return pcm_or_wav_to_wav_bytes(raw_bytes, mime)
+    raise RuntimeError("Nessun dato audio restituito dal modello TTS.")
+
+
 def tts_chunk_to_wav(client: genai.Client, text: str) -> bytes:
-    def _tts_call():
+    def _tts_call_with_voice():
         return client.models.generate_content(
             model=TTS_MODEL,
             contents=text,
@@ -179,22 +196,29 @@ def tts_chunk_to_wav(client: genai.Client, text: str) -> bytes:
             ),
         )
 
-    response = retry_call(_tts_call)
-    candidates = response.candidates or []
-    for cand in candidates:
-        content = getattr(cand, "content", None)
-        parts = getattr(content, "parts", None) or []
-        for part in parts:
-            inline = getattr(part, "inline_data", None)
-            if inline and getattr(inline, "data", None):
-                raw_bytes = inline.data
-                if isinstance(raw_bytes, str):
-                    import base64
-                    raw_bytes = base64.b64decode(raw_bytes)
-                mime = getattr(inline, "mime_type", "") or ""
-                return pcm_or_wav_to_wav_bytes(raw_bytes, mime)
+    try:
+        response = retry_call(_tts_call_with_voice)
+        return _extract_audio_bytes(response)
+    except Exception as exc:
+        msg = str(exc)
+        if "speechConfig" in msg or "Cannot find field" in msg:
+            print(
+                "[fallback TTS] Il modello non accetta speech_config; "
+                "riprovo con solo response_modalities=['AUDIO']."
+            )
 
-    raise RuntimeError("Nessun dato audio restituito dal modello TTS.")
+            def _tts_call_audio_only():
+                return client.models.generate_content(
+                    model=TTS_MODEL,
+                    contents=text,
+                    config=types.GenerateContentConfig(
+                        response_modalities=["AUDIO"],
+                    ),
+                )
+
+            response = retry_call(_tts_call_audio_only)
+            return _extract_audio_bytes(response)
+        raise
 
 
 def assemble_mp3(wav_paths: list[Path], output_mp3: Path) -> None:
