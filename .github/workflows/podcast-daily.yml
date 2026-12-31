@@ -10,7 +10,7 @@ permissions:
 
 env:
   PODCAST_BASE_URL: "https://unicobardo-coder.github.io/algoritmo-e-realta-podcast"
-  GEMINI_TEXT_MODEL: "gemini-2.5-flash"
+  GEMINI_TEXT_MODEL: "gemini-3.5-flash-lite"
   GEMINI_TTS_MODEL: "gemini-2.5-flash-preview-tts"
   GEMINI_TTS_VOICE: "Aoede"
   GEMINI_API_VERSION: "v1beta"
@@ -80,14 +80,16 @@ jobs:
       - name: Generate episode MP3
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OUT_DIR: episodes
           EPISODES_DIR: episodes
           PROMPTS_DIR: prompts
           GEMINI_API_VERSION: ${{ env.GEMINI_API_VERSION }}
           GEMINI_TEXT_MODEL: ${{ env.GEMINI_TEXT_MODEL }}
           GEMINI_TTS_MODEL: ${{ env.GEMINI_TTS_MODEL }}
           GEMINI_TTS_VOICE: ${{ env.GEMINI_TTS_VOICE }}
-        run: python scripts/fai_episodio.py
+        run: |
+          echo "Commit HEAD: $(git rev-parse --short HEAD)"
+          grep -n "TEXT_MODEL\|2\.5-flash" scripts/fai_episodio.py || true
+          python scripts/fai_episodio.py
 
       - name: Verify episode duration (>= 4 min)
         run: |
@@ -186,7 +188,11 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add episodes/*.mp3 episodes/used_news.json feed.xml audio/*.mp3
+          git pull --rebase origin main || true
+          git add episodes/*.mp3 feed.xml audio/*.mp3
+          if [ -f episodes/used_news.json ]; then
+            git add episodes/used_news.json
+          fi
           git diff --cached --quiet || git commit -m "Episodio giornaliero, sigle e aggiornamento feed RSS"
           git push
 
