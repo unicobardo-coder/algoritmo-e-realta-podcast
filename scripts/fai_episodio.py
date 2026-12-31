@@ -12,7 +12,7 @@ from google import genai
 from google.genai import types
 
 OPENING_LINE = (
-    "Questo è un podcast di Luigi Schiavello. "
+    "Benvenuti ad algoritmo e realtà. Questo è un podcast di Luigi Schiavello che si pone l'obiettivo di spiegare con parole di tutti i giorni la rivoluzione che stiamo vivendo riguardante l'intelligenza artificiale."
     "Se ti piace metti mi piace o segui."
 )
 
