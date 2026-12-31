@@ -1,31 +1,45 @@
 import datetime
+import hashlib
 import io
+import json
 import os
 import re
 import subprocess
 import tempfile
 import time
 import wave
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from google import genai
 from google.genai import types
 
 OPENING_LINE = (
-    "Benvenuti ad algoritmo e realtà. Questo è un podcast di Luigi Schiavello che si pone l'obiettivo di spiegare con parole di tutti i giorni la rivoluzione che stiamo vivendo riguardante l'intelligenza artificiale."
-    "Se ti piace metti mi piace o segui."
+    "Benvenuti ad Algoritmo e Realtà, un posto dove affrontiamo in maniera semplice "
+    "temi riguardanti l'intelligenza artificiale. "
+    "Questo è un podcast di Luigi Schiavello. "
+    "Se ti piace, per favore, metti mi piace o segui."
 )
 
 PODCAST_TITLE = os.environ.get("PODCAST_TITLE", "Algoritmo e Realtà")
 TEXT_MODEL = os.environ.get("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
 TTS_MODEL = os.environ.get("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
-
 TTS_VOICE = os.environ.get("GEMINI_TTS_VOICE", "Puck")
 
 EPISODES_DIR = Path(os.environ.get("EPISODES_DIR", "episodes"))
+NEWS_HISTORY_PATH = Path(
+    os.environ.get("NEWS_HISTORY_PATH", str(EPISODES_DIR / "used_news.json"))
+)
+
 MAX_CHUNK_CHARS = int(os.environ.get("TTS_MAX_CHARS", "2200"))
 CHUNK_PAUSE_SEC = float(os.environ.get("TTS_CHUNK_PAUSE_SEC", "25"))
-MIN_BODY_WORDS = int(os.environ.get("MIN_BODY_WORDS", "350"))
+
+# Nessun limite massimo (accetta episodi ben oltre i 220s); controlla solo il minimo.
+MIN_BODY_WORDS = int(os.environ.get("MIN_BODY_WORDS", "650"))
+MIN_ESTIMATED_SECONDS = int(os.environ.get("MIN_ESTIMATED_SECONDS", "240"))
+WORDS_PER_SECOND = float(os.environ.get("WORDS_PER_SECOND", "2.4"))
+MAX_SCRIPT_ATTEMPTS = int(os.environ.get("MAX_SCRIPT_ATTEMPTS", "3"))
+SIMILARITY_THRESHOLD = float(os.environ.get("NEWS_SIMILARITY_THRESHOLD", "0.78"))
 
 
 def parse_retry_delay(message: str, default_sec: float) -> float:
@@ -73,10 +87,136 @@ def retry_call(fn, *args, max_retries: int = 6, base_backoff: float = 10.0, **kw
             time.sleep(wait_sec)
 
 
+def normalize_text(text: str) -> str:
+    lowered = re.sub(r"[^a-z0-9àèéìòù\s]", " ", text.lower())
+    return re.sub(r"\s+", " ", lowered).strip()
+
+
+def news_fingerprint(item: dict) -> str:
+    title = normalize_text(str(item.get("title", "")))
+    url = normalize_text(str(item.get("url", "")))
+    base = url or title
+    return hashlib.sha256(base.encode("utf-8")).hexdigest()[:16]
+
+
+def load_news_history(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            return data
+        if isinstance(data, dict) and isinstance(data.get("items"), list):
+            return data["items"]
+    except Exception as exc:
+        print(f"[news] Avviso: impossibile leggere {path} ({exc}), riparto da storico vuoto.")
+    return []
+
+
+def save_news_history(path: Path, items: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "count": len(items),
+        "items": items,
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def filter_unique_news(candidates: list[dict], history: list[dict]) -> list[dict]:
+    seen_ids = {str(h.get("id") or news_fingerprint(h)) for h in history}
+    seen_titles = [normalize_text(str(h.get("title", ""))) for h in history if h.get("title")]
+
+    unique: list[dict] = []
+    for raw in candidates:
+        title = str(raw.get("title", "")).strip()
+        if not title:
+            continue
+        norm_title = normalize_text(title)
+        item = {
+            "id": str(raw.get("id") or news_fingerprint(raw)),
+            "title": title,
+            "summary": str(raw.get("summary", "")).strip(),
+            "source": str(raw.get("source", "")).strip(),
+            "url": str(raw.get("url", "")).strip(),
+        }
+        if item["id"] in seen_ids:
+            print(f"[news] Duplicato ignorato (ID già presente): {title}")
+            continue
+
+        is_similar = any(
+            SequenceMatcher(None, norm_title, prev).ratio() >= SIMILARITY_THRESHOLD
+            for prev in seen_titles
+            if prev
+        )
+        if is_similar:
+            print(f"[news] Duplicato ignorato (titolo troppo simile): {title}")
+            continue
+
+        seen_ids.add(item["id"])
+        seen_titles.append(norm_title)
+        unique.append(item)
+
+    return unique
+
+
+def fetch_candidate_news(client: genai.Client, today_str: str, history: list[dict]) -> list[dict]:
+    recent_titles = [
+        str(h.get("title", "")).strip()
+        for h in history[-40:]
+        if h.get("title")
+    ]
+    avoid_block = "\n".join(f"- {t}" for t in recent_titles) if recent_titles else "- nessuna"
+
+    prompt = (
+        f"Genera 4 notizie o spunti distinti e concreti per la puntata del {today_str} "
+        f"del podcast '{PODCAST_TITLE}' su intelligenza artificiale, automazione, "
+        "ingegneria del software e affidabilità dei sistemi.\n"
+        "NON ripetere né riformulare questi temi già trattati:\n"
+        f"{avoid_block}\n\n"
+        "Rispondi SOLO con JSON valido (nessun markdown), formato:\n"
+        '{"news":[{"title":"...","summary":"...","source":"...","url":""}]}'
+    )
+
+    def _call_news():
+        return client.models.generate_content(
+            model=TEXT_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(response_mime_type="application/json"),
+        )
+
+    response = retry_call(_call_news)
+    raw = (response.text or "").strip()
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
+
+    try:
+        parsed = json.loads(raw)
+        items = parsed.get("news", []) if isinstance(parsed, dict) else []
+    except Exception:
+        items = []
+
+    unique_items = filter_unique_news(items, history)
+    if not unique_items:
+        fallback_title = f"Affidabilità e osservabilità negli agenti AI ({today_str})"
+        unique_items = filter_unique_news(
+            [
+                {
+                    "title": fallback_title,
+                    "summary": "Come progettare fallback, rate-limit e test di regressione in produzione.",
+                    "source": "redazione",
+                    "url": "",
+                }
+            ],
+            history,
+        )
+    return unique_items
+
+
 def ensure_opening(script_text: str) -> str:
     cleaned = script_text.strip()
     cleaned = re.sub(
-        r"^(Questo è un podcast di Luigi Schiavello\.\s*Se ti piace metti mi piace o segui\.\s*)+",
+        r"^(Benvenuti ad Algoritmo e Realtà[^.]*\.\s*)?"
+        r"(Questo è un podcast di Luigi Schiavello\.\s*Se ti piace metti mi piace o segui\.\s*)+",
         "",
         cleaned,
         flags=re.IGNORECASE,
@@ -116,39 +256,82 @@ def split_chunks(text: str, max_chars: int = MAX_CHUNK_CHARS) -> list[str]:
     return chunks
 
 
-def generate_script(client: genai.Client, today_str: str) -> tuple[str, str]:
-    prompt = (
-        f"Scrivi una puntata quotidiana in italiano del podcast '{PODCAST_TITLE}' "
-        f"per la data {today_str}. Argomenti: intelligenza artificiale, automazione, "
-        "ingegneria, affidabilità dei sistemi e impatto reale. "
-        "Stile chiaro, diretto, naturale per l'ascolto (circa 4-5 minuti, almeno "
-        f"{MIN_BODY_WORDS} parole). Non usare elenchi puntati, markdown o "
-        "istruzioni di regia. Rispondi esattamente con questo formato:\n"
-        "TITOLO: <titolo breve>\n"
-        "TESTO:\n<copione completo>"
+def estimate_seconds(text: str) -> float:
+    words = len(re.findall(r"\b\w+\b", text))
+    return words / max(WORDS_PER_SECOND, 0.5)
+
+
+def generate_script(
+    client: genai.Client,
+    today_str: str,
+    news_items: list[dict],
+) -> tuple[str, str]:
+    news_summary = "\n".join(
+        f"- {n['title']}: {n.get('summary', '')}" for n in news_items
     )
 
-    def _call_text():
-        return client.models.generate_content(
-            model=TEXT_MODEL,
-            contents=prompt,
+    title = f"{PODCAST_TITLE} ({today_str})"
+    best_body = ""
+    best_words = 0
+
+    for attempt in range(1, MAX_SCRIPT_ATTEMPTS + 1):
+        extra_expansion = ""
+        if attempt > 1:
+            extra_expansion = (
+                f" ATTENZIONE: il tentativo precedente era troppo corto ({best_words} parole). "
+                f"Espandi ogni notizia con esempi pratici, casi d'uso, trade-off tecnici e "
+                f"conclusioni operative fino a raggiungere ALMENO {MIN_BODY_WORDS} parole."
+            )
+
+        prompt = (
+            f"Scrivi una puntata quotidiana in italiano del podcast '{PODCAST_TITLE}' "
+            f"per la data {today_str} basata ESCLUSIVAMENTE su queste notizie uniche:\n"
+            f"{news_summary}\n\n"
+            "Stile chiaro, diretto, naturale per l'ascolto. Non usare elenchi puntati, "
+            "markdown o istruzioni di regia. "
+            f"Lunghezza richiesta: almeno {MIN_BODY_WORDS} parole (circa "
+            f"{MIN_ESTIMATED_SECONDS}+ secondi di audio; episodi più lunghi sono accettati)."
+            f"{extra_expansion}\n"
+            "Rispondi esattamente con questo formato:\n"
+            "TITOLO: <titolo breve>\n"
+            "TESTO:\n<copione completo>"
         )
 
-    response = retry_call(_call_text)
-    raw = (response.text or "").strip()
+        def _call_text():
+            return client.models.generate_content(
+                model=TEXT_MODEL,
+                contents=prompt,
+            )
 
-    title = f"{PODCAST_TITLE} ({today_str})"
-    body = raw
+        response = retry_call(_call_text)
+        raw = (response.text or "").strip()
 
-    title_match = re.search(r"^TITOLO:\s*(.+)$", raw, re.MULTILINE)
-    body_match = re.search(r"^TESTO:\s*\n([\s\S]+)$", raw, re.MULTILINE)
-    if title_match:
-        title = title_match.group(1).strip()
-    if body_match:
-        body = body_match.group(1).strip()
+        body = raw
+        title_match = re.search(r"^TITOLO:\s*(.+)$", raw, re.MULTILINE)
+        body_match = re.search(r"^TESTO:\s*\n([\s\S]+)$", raw, re.MULTILINE)
+        if title_match:
+            title = title_match.group(1).strip()
+        if body_match:
+            body = body_match.group(1).strip()
 
-    full_script = ensure_opening(body)
-    return title, full_script
+        words = len(re.findall(r"\b\w+\b", body))
+        est_sec = estimate_seconds(body)
+        if words > best_words:
+            best_words = words
+            best_body = body
+
+        print(
+            f"[script {attempt}/{MAX_SCRIPT_ATTEMPTS}] parole={words} "
+            f"(min {MIN_BODY_WORDS}), stima={est_sec:.0f}s (min {MIN_ESTIMATED_SECONDS}s)"
+        )
+
+        if words >= MIN_BODY_WORDS and est_sec >= MIN_ESTIMATED_SECONDS:
+            return title, ensure_opening(body)
+
+    raise RuntimeError(
+        f"Puntata troppo corta dopo {MAX_SCRIPT_ATTEMPTS} tentativi: "
+        f"massimo {best_words} parole (richieste almeno {MIN_BODY_WORDS})."
+    )
 
 
 def pcm_or_wav_to_wav_bytes(data: bytes, mime_type: str = "") -> bytes:
@@ -174,6 +357,7 @@ def _extract_audio_bytes(response) -> bytes:
                 raw_bytes = inline.data
                 if isinstance(raw_bytes, str):
                     import base64
+
                     raw_bytes = base64.b64decode(raw_bytes)
                 mime = getattr(inline, "mime_type", "") or ""
                 return pcm_or_wav_to_wav_bytes(raw_bytes, mime)
@@ -224,7 +408,9 @@ def tts_chunk_to_wav(client: genai.Client, text: str) -> bytes:
 
 def assemble_mp3(wav_paths: list[Path], output_mp3: Path) -> None:
     output_mp3.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as concat_file:
+    with tempfile.NamedTemporaryFile(
+        "w", suffix=".txt", delete=False, encoding="utf-8"
+    ) as concat_file:
         for wav in wav_paths:
             concat_file.write(f"file '{wav.resolve().as_posix()}'\n")
         concat_path = Path(concat_file.name)
@@ -234,11 +420,16 @@ def assemble_mp3(wav_paths: list[Path], output_mp3: Path) -> None:
             [
                 "ffmpeg",
                 "-y",
-                "-f", "concat",
-                "-safe", "0",
-                "-i", str(concat_path),
-                "-codec:a", "libmp3lame",
-                "-b:a", "128k",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(concat_path),
+                "-codec:a",
+                "libmp3lame",
+                "-b:a",
+                "128k",
                 str(output_mp3),
             ],
             check=True,
@@ -258,13 +449,15 @@ def main() -> None:
     date_prefix = now.strftime("%Y%m%d")
     today_label = now.strftime("%d/%m/%Y")
 
- 
     client = genai.Client(
         api_key=api_key,
         http_options={"api_version": "v1beta"},
     )
 
-    title, script = generate_script(client, today_label)
+    history = load_news_history(NEWS_HISTORY_PATH)
+    news_items = fetch_candidate_news(client, today_label, history)
+
+    title, script = generate_script(client, today_label, news_items)
 
     chunks = split_chunks(script, max_chars=MAX_CHUNK_CHARS)
     print(f"Generazione audio in {len(chunks)} blocchi TTS (pausa {CHUNK_PAUSE_SEC}s)...")
@@ -287,7 +480,23 @@ def main() -> None:
 
     txt_path = mp3_path.with_suffix(".txt")
     txt_path.write_text(f"Titolo: {title}\n\n{script}\n", encoding="utf-8")
-    print(f"Episodio salvato in {mp3_path} e testo in {txt_path}.")
+
+    episode_news_path = EPISODES_DIR / f"{date_prefix}_algoritmo-e-realta.news.json"
+    episode_news_path.write_text(
+        json.dumps(news_items, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    stamped_items = [
+        {**item, "used_at": now.isoformat(), "episode": mp3_path.name}
+        for item in news_items
+    ]
+    save_news_history(NEWS_HISTORY_PATH, history + stamped_items)
+
+    print(
+        f"Episodio salvato in {mp3_path}, testo in {txt_path} "
+        f"e notizie in {episode_news_path} (storico: {NEWS_HISTORY_PATH})."
+    )
 
 
 if __name__ == "__main__":
