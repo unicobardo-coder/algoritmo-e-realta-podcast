@@ -259,10 +259,10 @@ def main() -> None:
     today_label = now.strftime("%d/%m/%Y")
 
  
-client = genai.Client(
-    api_key=api_key,
-    http_options={"api_version": "v1beta"},
-)
+    client = genai.Client(
+        api_key=api_key,
+        http_options={"api_version": "v1beta"},
+    )
 
     title, script = generate_script(client, today_label)
 
