@@ -10,9 +10,10 @@ permissions:
 
 env:
   PODCAST_BASE_URL: "https://unicobardo-coder.github.io/algoritmo-e-realta-podcast"
-  GEMINI_TEXT_MODEL: "gemini-3.5-flash-lite"
+  GEMINI_TEXT_MODEL: "gemini-2.5-flash"
   GEMINI_TTS_MODEL: "gemini-2.5-flash-preview-tts"
   GEMINI_TTS_VOICE: "Aoede"
+  GEMINI_API_VERSION: "v1beta"
 
 jobs:
   build-episode:
@@ -80,7 +81,12 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OUT_DIR: episodes
+          EPISODES_DIR: episodes
           PROMPTS_DIR: prompts
+          GEMINI_API_VERSION: ${{ env.GEMINI_API_VERSION }}
+          GEMINI_TEXT_MODEL: ${{ env.GEMINI_TEXT_MODEL }}
+          GEMINI_TTS_MODEL: ${{ env.GEMINI_TTS_MODEL }}
+          GEMINI_TTS_VOICE: ${{ env.GEMINI_TTS_VOICE }}
         run: python scripts/fai_episodio.py
 
       - name: Verify episode duration (>= 4 min)
@@ -136,13 +142,22 @@ jobs:
               raise RuntimeError(f"Rilevati silenzi anomali nell'MP3: {silence_hits}s")
 
           txt_path = os.path.splitext(mp3)[0] + ".txt"
-          opening = "Questo è un podcast di Luigi Schiavello. Se ti piace metti mi piace o segui."
+          opening = (
+              "Benvenuti ad Algoritmo e Realtà, un posto dove affrontiamo in maniera semplice "
+              "temi riguardanti l'intelligenza artificiale. "
+              "Questo è un podcast di Luigi Schiavello. "
+              "Se ti piace, per favore, metti mi piace o segui."
+          )
 
           if os.path.exists(txt_path):
-              text = open(txt_path, encoding="utf-8").read().strip()
-              if len(text) < 500:
+              raw = open(txt_path, encoding="utf-8").read().strip()
+              body = re.sub(r"^Titolo:\s*.*\n+", "", raw, count=1).strip()
+              norm = re.sub(r"\s+", " ", body)
+
+              if len(norm) < 500:
                   raise RuntimeError(f"Copione troppo corto per una lettura completa: {txt_path}")
-              if not text.startswith(opening):
+              if not norm.startswith(opening):
+                  print("INIZIO TROVATO:", norm[:260])
                   raise RuntimeError("Apertura obbligatoria mancante o alterata nel copione.")
               bad_patterns = [
                   (r"https?://\S+", "URL nel testo"),
@@ -150,11 +165,11 @@ jobs:
                   (r"(?m)^\s*[-*•]\s+", "elenchi puntati non adattati alla lettura"),
               ]
               for pat, label in bad_patterns:
-                  if re.search(pat, text):
+                  if re.search(pat, body):
                       raise RuntimeError(f"Problema di lettura nel copione ({label}): {txt_path}")
-              if text[-1] not in ".!?":
+              if norm[-1] not in ".!?":
                   raise RuntimeError(f"Copione potenzialmente troncato alla fine: {txt_path}")
-              print(f"Copione OK ({len(text)} caratteri, apertura verificata)")
+              print(f"Copione OK ({len(norm)} caratteri, apertura verificata)")
           else:
               print(f"Nota: {txt_path} non trovato, verificato solo l'audio MP3.")
 
@@ -167,11 +182,11 @@ jobs:
           PODCAST_EMAIL: ${{ secrets.SMTP_EMAIL }}
         run: python scripts/aggiorna_feed.py
 
-      - name: Commit and push MP3 + feed.xml + audio
+      - name: Commit and push MP3 + feed.xml + audio + news history
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add episodes/*.mp3 feed.xml audio/*.mp3
+          git add episodes/*.mp3 episodes/used_news.json feed.xml audio/*.mp3
           git diff --cached --quiet || git commit -m "Episodio giornaliero, sigle e aggiornamento feed RSS"
           git push
 
@@ -182,6 +197,7 @@ jobs:
           path: |
             episodes/*.mp3
             episodes/*.txt
+            episodes/*.news.json
           retention-days: 14
 
       - name: Send MP3 via email
