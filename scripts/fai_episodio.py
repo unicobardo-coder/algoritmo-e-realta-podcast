@@ -1,3 +1,4 @@
+import base64
 import datetime
 import hashlib
 import io
@@ -24,7 +25,9 @@ OPENING_LINE = (
 PODCAST_TITLE = os.environ.get("PODCAST_TITLE", "Algoritmo e Realtà")
 TEXT_MODEL = os.environ.get("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
 TTS_MODEL = os.environ.get("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
+TTS_FALLBACK_MODEL = os.environ.get("GEMINI_TTS_FALLBACK_MODEL", "")
 TTS_VOICE = os.environ.get("GEMINI_TTS_VOICE", "Puck")
+API_VERSION = os.environ.get("GEMINI_API_VERSION", "v1beta")
 
 EPISODES_DIR = Path(os.environ.get("EPISODES_DIR", "episodes"))
 NEWS_HISTORY_PATH = Path(
@@ -34,12 +37,36 @@ NEWS_HISTORY_PATH = Path(
 MAX_CHUNK_CHARS = int(os.environ.get("TTS_MAX_CHARS", "2200"))
 CHUNK_PAUSE_SEC = float(os.environ.get("TTS_CHUNK_PAUSE_SEC", "25"))
 
-# Nessun limite massimo (accetta episodi ben oltre i 220s); controlla solo il minimo.
+# Nessun limite superiore: accetta episodi ben oltre i 220s, verifica solo il minimo.
 MIN_BODY_WORDS = int(os.environ.get("MIN_BODY_WORDS", "650"))
 MIN_ESTIMATED_SECONDS = int(os.environ.get("MIN_ESTIMATED_SECONDS", "240"))
 WORDS_PER_SECOND = float(os.environ.get("WORDS_PER_SECOND", "2.4"))
 MAX_SCRIPT_ATTEMPTS = int(os.environ.get("MAX_SCRIPT_ATTEMPTS", "3"))
 SIMILARITY_THRESHOLD = float(os.environ.get("NEWS_SIMILARITY_THRESHOLD", "0.78"))
+
+
+def _normalize_ws(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def ensure_opening(script_text: str) -> str:
+    cleaned = script_text.strip()
+    cleaned = re.sub(
+        r"^(Benvenuti ad Algoritmo e Realtà[^.]*\.\s*)?"
+        r"(Questo è un podcast di Luigi Schiavello\.\s*"
+        r"Se ti piace,?\s*(per favore,\s*)?metti mi piace o segui\.\s*)+",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    ).strip()
+    return f"{OPENING_LINE}\n\n{cleaned}"
+
+
+def verify_opening(script_text: str) -> None:
+    expected = _normalize_ws(OPENING_LINE)
+    actual = _normalize_ws(script_text)[: len(expected)]
+    if actual != expected:
+        raise RuntimeError("Apertura obbligatoria mancante o alterata nel copione.")
 
 
 def parse_retry_delay(message: str, default_sec: float) -> float:
@@ -212,18 +239,6 @@ def fetch_candidate_news(client: genai.Client, today_str: str, history: list[dic
     return unique_items
 
 
-def ensure_opening(script_text: str) -> str:
-    cleaned = script_text.strip()
-    cleaned = re.sub(
-        r"^(Benvenuti ad Algoritmo e Realtà[^.]*\.\s*)?"
-        r"(Questo è un podcast di Luigi Schiavello\.\s*Se ti piace metti mi piace o segui\.\s*)+",
-        "",
-        cleaned,
-        flags=re.IGNORECASE,
-    ).strip()
-    return f"{OPENING_LINE}\n\n{cleaned}"
-
-
 def split_chunks(text: str, max_chars: int = MAX_CHUNK_CHARS) -> list[str]:
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text.strip()) if p.strip()]
     chunks: list[str] = []
@@ -326,7 +341,9 @@ def generate_script(
         )
 
         if words >= MIN_BODY_WORDS and est_sec >= MIN_ESTIMATED_SECONDS:
-            return title, ensure_opening(body)
+            final_script = ensure_opening(body)
+            verify_opening(final_script)
+            return title, final_script
 
     raise RuntimeError(
         f"Puntata troppo corta dopo {MAX_SCRIPT_ATTEMPTS} tentativi: "
@@ -356,18 +373,16 @@ def _extract_audio_bytes(response) -> bytes:
             if inline and getattr(inline, "data", None):
                 raw_bytes = inline.data
                 if isinstance(raw_bytes, str):
-                    import base64
-
                     raw_bytes = base64.b64decode(raw_bytes)
                 mime = getattr(inline, "mime_type", "") or ""
                 return pcm_or_wav_to_wav_bytes(raw_bytes, mime)
     raise RuntimeError("Nessun dato audio restituito dal modello TTS.")
 
 
-def tts_chunk_to_wav(client: genai.Client, text: str) -> bytes:
-    def _tts_call_with_voice():
+def _call_tts_model(client: genai.Client, model_name: str, text: str) -> bytes:
+    def _with_voice():
         return client.models.generate_content(
-            model=TTS_MODEL,
+            model=model_name,
             contents=text,
             config=types.GenerateContentConfig(
                 response_modalities=["AUDIO"],
@@ -382,27 +397,41 @@ def tts_chunk_to_wav(client: genai.Client, text: str) -> bytes:
         )
 
     try:
-        response = retry_call(_tts_call_with_voice)
+        response = retry_call(_with_voice)
         return _extract_audio_bytes(response)
     except Exception as exc:
         msg = str(exc)
         if "speechConfig" in msg or "Cannot find field" in msg:
             print(
-                "[fallback TTS] Il modello non accetta speech_config; "
+                f"[fallback TTS] {model_name} non accetta speech_config; "
                 "riprovo con solo response_modalities=['AUDIO']."
             )
 
-            def _tts_call_audio_only():
+            def _audio_only():
                 return client.models.generate_content(
-                    model=TTS_MODEL,
+                    model=model_name,
                     contents=text,
                     config=types.GenerateContentConfig(
                         response_modalities=["AUDIO"],
                     ),
                 )
 
-            response = retry_call(_tts_call_audio_only)
+            response = retry_call(_audio_only)
             return _extract_audio_bytes(response)
+        raise
+
+
+def tts_chunk_to_wav(client: genai.Client, text: str) -> bytes:
+    try:
+        return _call_tts_model(client, TTS_MODEL, text)
+    except Exception as exc:
+        msg = str(exc)
+        if TTS_FALLBACK_MODEL and ("404" in msg or "NOT_FOUND" in msg):
+            print(
+                f"[fallback TTS] Modello {TTS_MODEL} non trovato (404), "
+                f"provo {TTS_FALLBACK_MODEL}."
+            )
+            return _call_tts_model(client, TTS_FALLBACK_MODEL, text)
         raise
 
 
@@ -449,9 +478,14 @@ def main() -> None:
     date_prefix = now.strftime("%Y%m%d")
     today_label = now.strftime("%d/%m/%Y")
 
+    print(
+        f"[config] api_version={API_VERSION} text_model={TEXT_MODEL} "
+        f"tts_model={TTS_MODEL} voice={TTS_VOICE}"
+    )
+
     client = genai.Client(
         api_key=api_key,
-        http_options={"api_version": "v1beta"},
+        http_options={"api_version": API_VERSION},
     )
 
     history = load_news_history(NEWS_HISTORY_PATH)
