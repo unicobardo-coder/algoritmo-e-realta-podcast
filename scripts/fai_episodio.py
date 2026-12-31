@@ -258,7 +258,12 @@ def main() -> None:
     date_prefix = now.strftime("%Y%m%d")
     today_label = now.strftime("%d/%m/%Y")
 
-    client = genai.Client(api_key=api_key)
+ 
+client = genai.Client(
+    api_key=api_key,
+    http_options={"api_version": "v1beta"},
+)
+
     title, script = generate_script(client, today_label)
 
     chunks = split_chunks(script, max_chars=MAX_CHUNK_CHARS)
