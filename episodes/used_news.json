@@ -1,0 +1,42 @@
+{
+  "updated_at": "2027-01-01T07:46:52.625698+00:00",
+  "count": 4,
+  "items": [
+    {
+      "id": "1afc6affffc0237f",
+      "title": "Quantum-Assisted Compilation: Il ruolo dei computer quantistici nell'ottimizzazione del codice legacy",
+      "summary": "Nel gennaio 2027, i primi compilatori ibridi quantistico-classici iniziano a essere adottati dalle grandi aziende per ristrutturare codebase legacy complesse. Questa tecnologia riduce drasticamente i debiti tecnici irrisolvibili con i metodi di calcolo tradizionali.",
+      "source": "Journal of Software Engineering Evolution",
+      "url": "",
+      "used_at": "2027-01-01T07:44:11.880006+00:00",
+      "episode": "20270101_algoritmo-e-realta.mp3"
+    },
+    {
+      "id": "a821066850d3eb70",
+      "title": "Autonomi Self-Healing Microservices: Verso la resilienza sistemica al 100%",
+      "summary": "Nuovi framework di orchestrazione basati su agenti IA autonomi non solo rilevano le anomalie nei sistemi distribuiti, ma riscrivono ed eseguono il deployment di patch di sicurezza in tempo reale senza intervento umano, ridefinendo il concetto di affidabilità dei sistemi.",
+      "source": "IEEE Transactions on Reliability",
+      "url": "",
+      "used_at": "2027-01-01T07:44:11.880006+00:00",
+      "episode": "20270101_algoritmo-e-realta.mp3"
+    },
+    {
+      "id": "4bea3bef3c266a31",
+      "title": "La crisi dei dataset sintetici: Quando l'IA si addestra sui propri errori",
+      "summary": "I recenti studi sulla degradazione dei modelli linguistici addestrati prevalentemente su dati sintetici generati da altre IA evidenziano collassi sistematici. Gli ingegneri del software devono ora implementare rigorose pipeline di validazione per garantire la purezza delle fonti di training.",
+      "source": "AI Ethics and Governance Review",
+      "url": "",
+      "used_at": "2027-01-01T07:44:11.880006+00:00",
+      "episode": "20270101_algoritmo-e-realta.mp3"
+    },
+    {
+      "id": "b81476dd185475eb",
+      "title": "Regolamentazione EU 2027: Certificazione obbligatoria per i sistemi di automazione critici",
+      "summary": "Entra in vigore il nuovo quadro normativo europeo che impone la tracciabilità formale e la verificabilità matematica per gli algoritmi di automazione impiegati in settori critici come energia, trasporti e sanità, trasformando l'affidabilità da best practice a obbligo di legge.",
+      "source": "European Tech Policy Monitor",
+      "url": "",
+      "used_at": "2027-01-01T07:44:11.880006+00:00",
+      "episode": "20270101_algoritmo-e-realta.mp3"
+    }
+  ]
+}
