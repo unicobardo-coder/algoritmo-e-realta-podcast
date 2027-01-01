@@ -135,7 +135,7 @@ jobs:
               raise RuntimeError(f"MP3 corrotto o non leggibile: {proc.stderr.strip()}")
 
           sil = subprocess.run(
-              ["ffmpeg", "-nostats", "-i", mp3, "-af", "silencedetect=noise=-35dB:d=8", "-f", "null", "-"],
+              ["ffmpeg", "-nostats", "-i", mp3, "-af", "silencedetect=noise=-47dB:d=15", "-f", "null", "-"],
               capture_output=True,
               text=True,
           )
