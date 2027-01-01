@@ -120,3 +120,17 @@ jobs:
           git commit -m "chore(podcast): add daily episode $(date -u +%Y-%m-%d)"
           git pull --rebase origin main
           git push origin main
+      - name: Send episode via email
+        if: always() && steps.verify.outcome == 'success'
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.MAIL_USERNAME }}
+          password: ${{ secrets.MAIL_PASSWORD }}
+          subject: "Algoritmo e Realtà — Episodio $(date -u +%Y-%m-%d)"
+          to: ${{ secrets.MAIL_TO }}
+          from: ${{ secrets.MAIL_USERNAME }}
+          body: "In allegato l'episodio giornaliero di Algoritmo e Realtà."
+          attachments: episodes/$(date -u +%Y%m%d)_algoritmo-e-realta.mp3
