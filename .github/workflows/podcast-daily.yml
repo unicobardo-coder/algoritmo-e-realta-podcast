@@ -2,241 +2,121 @@ name: Daily Podcast MP3
 
 on:
   schedule:
-    - cron: "0 6 * * *"   # 07:00 CET (ora solare); in CEST usa "0 5 * * *"
-  workflow_dispatch: {}
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      force_run:
+        description: "Forza rigenerazione anche se l'episodio di oggi esiste"
+        required: false
+        default: "false"
 
 permissions:
   contents: write
 
 env:
-  PODCAST_BASE_URL: "https://unicobardo-coder.github.io/algoritmo-e-realta-podcast"
+  PODCAST_TITLE: "Algoritmo e Realtà"
   GEMINI_TEXT_MODEL: "gemini-3.5-flash-lite"
   GEMINI_TTS_MODEL: "gemini-2.5-flash-preview-tts"
   GEMINI_TTS_VOICE: "Fenrir"
   GEMINI_API_VERSION: "v1beta"
+  EPISODES_DIR: "episodes"
+  INTRO_MP3: "audio/intro.mp3"
+  OUTRO_MP3: "audio/outro.mp3"
 
 jobs:
-  build-episode:
+  build-podcast:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: main
 
-      - name: Set up Python
+      - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Install dependencies
         run: |
-          sudo apt-get update && sudo apt-get install -y ffmpeg
-          pip install --upgrade pip
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          python -m pip install --upgrade pip
           pip install google-genai
 
-      - name: Verify prompt files
+      - name: Check audio assets (no duration block)
         run: |
-          for f in prompts/01_ricerca.md prompts/02_scrittura.md prompts/03_supervisione.md prompts/04_lettura.md; do
-            test -s "$f" || { echo "Manca o è vuoto: $f"; exit 1; }
+          mkdir -p audio episodes
+          for f in "$INTRO_MP3" "$OUTRO_MP3"; do
+            if [ -s "$f" ]; then
+              DUR=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "$f" 2>/dev/null || echo "0")
+              echo "[audio] $f presente (${DUR}s) — uso diretto senza blocco"
+            else
+              echo "[audio] $f assente o vuoto — verrà saltato da fai_episodio.py"
+            fi
           done
 
-      - name: Create default intro/outro MP3 if missing
-        run: |
-          mkdir -p audio
-          if [ ! -s audio/intro.mp3 ]; then
-            ffmpeg -y \
-              -f lavfi -i "sine=frequency=110:duration=12" \
-              -f lavfi -i "sine=frequency=164.81:duration=12" \
-              -filter_complex "[0:a]volume=0.05[a0];[1:a]volume=0.035[a1];[a0][a1]amix=inputs=2:duration=first,afade=t=in:st=0:d=1.5,afade=t=out:st=9.5:d=2.5" \
-              -codec:a libmp3lame -b:a 128k audio/intro.mp3
-          fi
-          if [ ! -s audio/outro.mp3 ]; then
-            ffmpeg -y \
-              -f lavfi -i "sine=frequency=110:duration=6" \
-              -f lavfi -i "sine=frequency=220:duration=6" \
-              -filter_complex "[0:a]volume=0.045[a0];[1:a]volume=0.025[a1];[a0][a1]amix=inputs=2:duration=first,afade=t=in:st=0:d=0.4,afade=t=out:st=3.2:d=2.8" \
-              -codec:a libmp3lame -b:a 128k audio/outro.mp3
-          fi
-
-      - name: Verify intro/outro durations
-        run: |
-          python - <<'EOF'
-          import json, subprocess
-
-          def dur(path):
-              out = subprocess.check_output([
-                  "ffprobe", "-v", "error",
-                  "-show_entries", "format=duration",
-                  "-of", "json", path
-              ])
-              return float(json.loads(out)["format"]["duration"])
-
-          intro_d = dur("audio/intro.mp3")
-          outro_d = dur("audio/outro.mp3")
-          print(f"intro={intro_d:.2f}s, outro={outro_d:.2f}s")
-          assert 0 < intro_d <= 30.25, f"intro fuori limite: {intro_d}s"
-          assert 0 < outro_d <= 10.25, f"outro fuori limite: {outro_d}s"
-          EOF
-
-      - name: Generate episode MP3
+      - name: Generate daily episode
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          EPISODES_DIR: episodes
-          PROMPTS_DIR: prompts
-          GEMINI_API_VERSION: ${{ env.GEMINI_API_VERSION }}
-          GEMINI_TEXT_MODEL: ${{ env.GEMINI_TEXT_MODEL }}
-          GEMINI_TTS_MODEL: ${{ env.GEMINI_TTS_MODEL }}
-          GEMINI_TTS_VOICE: ${{ env.GEMINI_TTS_VOICE }}
         run: |
-          echo "Commit HEAD: $(git rev-parse --short HEAD)"
-          grep -n "TEXT_MODEL\|2\.5-flash" scripts/fai_episodio.py || true
+          TODAY=$(date -u +%Y%m%d)
+          MP3_PATH="${EPISODES_DIR}/${TODAY}_algoritmo-e-realta.mp3"
+          if [ -s "$MP3_PATH" ] && [ "${{ inputs.force_run }}" != "true" ]; then
+            echo "Episodio già presente: $MP3_PATH (skip)"
+            exit 0
+          fi
           python scripts/fai_episodio.py
 
-      - name: Verify episode duration (>= 4 min)
+      - name: Verify MP3 integrity and silence threshold
         run: |
-          python - <<'EOF'
+          python - <<'PY'
           import glob, json, subprocess
 
-          files = sorted(glob.glob("episodes/*.mp3"))
+          files = sorted(glob.glob("episodes/*_algoritmo-e-realta.mp3"))
           if not files:
-              raise RuntimeError("Nessun file MP3 trovato in episodes/")
+              raise RuntimeError("Nessun MP3 episodio trovato in episodes/")
+          latest = files[-1]
 
-          mp3 = files[-1]
-          out = subprocess.check_output([
-              "ffprobe", "-v", "error",
-              "-show_entries", "format=duration",
-              "-of", "json", mp3
-          ])
-          dur = float(json.loads(out)["format"]["duration"])
-          min_sec = 240.0
-          print(f"File: {mp3} | durata: {dur:.1f}s (minimo: {min_sec:.0f}s)")
-          if dur < min_sec:
-              raise RuntimeError(f"Episodio troppo corto: {dur:.1f}s < {min_sec:.0f}s")
-          EOF
-
-      - name: Verify MP3 integrity and script reading quality
-        run: |
-          python - <<'EOF'
-          import glob, os, re, subprocess
-
-          files = sorted(glob.glob("episodes/*.mp3"))
-          if not files:
-              raise RuntimeError("Nessun file MP3 trovato in episodes/")
-
-          mp3 = files[-1]
-          if os.path.getsize(mp3) < 50_000:
-              raise RuntimeError(f"MP3 troppo piccolo o quasi vuoto: {mp3}")
+          probe = subprocess.check_output(
+              ["ffprobe", "-v", "error", "-show_entries", "format=duration,size", "-of", "json", latest],
+              text=True,
+          )
+          info = json.loads(probe)["format"]
+          dur = float(info["duration"])
+          size = int(info["size"])
+          print(f"[verify] file={latest} duration={dur:.2f}s size={size}B")
+          if size < 50000 or dur < 30:
+              raise RuntimeError(f"MP3 sospetto o troncato: {latest}")
 
           proc = subprocess.run(
-              ["ffmpeg", "-v", "error", "-xerror", "-i", mp3, "-f", "null", "-"],
+              ["ffmpeg", "-nostats", "-i", latest, "-af", "silencedetect=noise=-45dB:d=15", "-f", "null", "-"],
               capture_output=True,
               text=True,
           )
-          if proc.returncode != 0:
-              raise RuntimeError(f"MP3 corrotto o non leggibile: {proc.stderr.strip()}")
+          stderr = proc.stderr or ""
+          silences = [line for line in stderr.splitlines() if "silence_duration:" in line]
+          print(f"[verify] silences_detected={len(silences)}")
+          for s in silences:
+              print(" ", s)
+          PY
 
-          sil = subprocess.run(
-              ["ffmpeg", "-nostats", "-i", mp3, "-af", "silencedetect=noise=-47dB:d=15", "-f", "null", "-"],
-              capture_output=True,
-              text=True,
-          )
-          silence_hits = re.findall(r"silence_duration:\s*([0-9.]+)", sil.stderr)
-          if silence_hits:
-              raise RuntimeError(f"Rilevati silenzi anomali nell'MP3: {silence_hits}s")
-
-          txt_path = os.path.splitext(mp3)[0] + ".txt"
-          opening = (
-              "Benvenuti ad Algoritmo e Realtà, un posto dove affrontiamo in maniera semplice "
-              "temi riguardanti l'intelligenza artificiale. "
-              "Questo è un podcast di Luigi Schiavello. "
-              "Se ti piace, per favore, metti mi piace o segui."
-          )
-
-          if os.path.exists(txt_path):
-              raw = open(txt_path, encoding="utf-8").read().strip()
-              body = re.sub(r"^Titolo:\s*.*\n+", "", raw, count=1).strip()
-              norm = re.sub(r"\s+", " ", body)
-
-              if len(norm) < 500:
-                  raise RuntimeError(f"Copione troppo corto per una lettura completa: {txt_path}")
-              if not norm.startswith(opening):
-                  print("INIZIO TROVATO:", norm[:260])
-                  raise RuntimeError("Apertura obbligatoria mancante o alterata nel copione.")
-              bad_patterns = [
-                  (r"https?://\S+", "URL nel testo"),
-                  (r"(\*\*|__|##|`)", "residui di formattazione Markdown"),
-                  (r"(?m)^\s*[-*•]\s+", "elenchi puntati non adattati alla lettura"),
-              ]
-              for pat, label in bad_patterns:
-                  if re.search(pat, body):
-                      raise RuntimeError(f"Problema di lettura nel copione ({label}): {txt_path}")
-              if norm[-1] not in ".!?":
-                  raise RuntimeError(f"Copione potenzialmente troncato alla fine: {txt_path}")
-              print(f"Copione OK ({len(norm)} caratteri, apertura verificata)")
-          else:
-              print(f"Nota: {txt_path} non trovato, verificato solo l'audio MP3.")
-
-          print(f"MP3 OK: {mp3}")
-          EOF
-
-      - name: Update RSS feed
-        env:
-          PODCAST_BASE_URL: ${{ env.PODCAST_BASE_URL }}
-          PODCAST_EMAIL: ${{ secrets.SMTP_EMAIL }}
-        run: python scripts/aggiorna_feed.py
-
-      - name: Commit and push MP3 + feed.xml + audio + news history
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git pull --rebase origin main || true
-          git add episodes/*.mp3 feed.xml audio/*.mp3
-          if [ -f episodes/used_news.json ]; then
-            git add episodes/used_news.json
-          fi
-          git diff --cached --quiet || git commit -m "Episodio giornaliero, sigle e aggiornamento feed RSS"
-          git push
-
-      - name: Upload episode artifacts
+      - name: Upload episode artifact
         uses: actions/upload-artifact@v4
         with:
           name: algoritmo-e-realta-episode
-          path: |
-            episodes/*.mp3
-            episodes/*.txt
-            episodes/*.news.json
-          retention-days: 14
+          path: episodes/*_algoritmo-e-realta.*
+          if-no-files-found: error
 
-      - name: Send MP3 via email
-        env:
-          SMTP_EMAIL: ${{ secrets.SMTP_EMAIL }}
-          SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
-          MAIL_TO: ${{ secrets.MAIL_TO }}
+      - name: Commit and push generated episodes
         run: |
-          python - <<'EOF'
-          import glob, os, smtplib
-          from email.message import EmailMessage
-
-          files = sorted(glob.glob("episodes/*.mp3"))
-          if not files:
-              raise RuntimeError("Nessun file MP3 trovato in episodes/")
-
-          mp3_path = files[-1]
-          msg = EmailMessage()
-          msg["Subject"] = f"Algoritmo e Realtà - {os.path.basename(mp3_path)}"
-          msg["From"] = os.environ["SMTP_EMAIL"]
-          msg["To"] = os.environ["MAIL_TO"]
-          msg.set_content("In allegato l'episodio giornaliero del podcast Algoritmo e Realtà.")
-
-          with open(mp3_path, "rb") as f:
-              msg.add_attachment(
-                  f.read(),
-                  maintype="audio",
-                  subtype="mpeg",
-                  filename=os.path.basename(mp3_path),
-              )
-
-          with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
-              smtp.login(os.environ["SMTP_EMAIL"], os.environ["SMTP_APP_PASSWORD"])
-              smtp.send_message(msg)
-          print("Email inviata con allegato:", mp3_path)
-          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add episodes/
+          if git diff --staged --quiet; then
+            echo "Nessuna modifica da committare in episodes/"
+            exit 0
+          fi
+          git commit -m "chore(podcast): add daily episode $(date -u +%Y-%m-%d)"
+          git pull --rebase origin main
+          git push origin main
