@@ -26,7 +26,7 @@ PODCAST_TITLE = os.environ.get("PODCAST_TITLE", "Algoritmo e Realtà")
 TEXT_MODEL = os.environ.get("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite")
 TTS_MODEL = os.environ.get("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
 TTS_FALLBACK_MODEL = os.environ.get("GEMINI_TTS_FALLBACK_MODEL", "")
-TTS_VOICE = os.environ.get("GEMINI_TTS_VOICE", "Puck")
+TTS_VOICE = os.environ.get("GEMINI_TTS_VOICE", "Fenrir"
 API_VERSION = os.environ.get("GEMINI_API_VERSION", "v1beta")
 
 EPISODES_DIR = Path(os.environ.get("EPISODES_DIR", "episodes"))
