@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body style="font-family:system-ui;background:#0f172a;color:#f8fafc;padding:24px">
+  <h2>Algoritmo e Realtà</h2>
+  <button onclick="go([110,164.81,220],30,2,3.5)" style="padding:14px 18px;font-size:16px">Intro 30s</button>
+  <button onclick="go([110,220],10,.6,3.5)" style="padding:14px 18px;font-size:16px;margin-left:8px">Outro 10s</button>
+  <button onclick="stopA()" style="padding:14px 18px;font-size:16px;margin-left:8px">Stop</button>
+  <script>
+    let ctx, oscs=[];
+    function stopA(){oscs.forEach(o=>{try{o.stop()}catch(_){}});oscs=[];if(ctx){ctx.close();ctx=null;}}
+    function go(fs,d,fi,fo){
+      stopA(); ctx=new AudioContext(); const t=ctx.currentTime;
+      const m=ctx.createGain(); m.gain.setValueAtTime(.001,t); m.gain.linearRampToValueAtTime(.35,t+fi);
+      m.gain.setValueAtTime(.35,t+Math.max(fi,d-fo)); m.gain.linearRampToValueAtTime(.001,t+d); m.connect(ctx.destination);
+      fs.forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain(); o.frequency.value=f; g.gain.value=.5/(i+1);
+        o.connect(g); g.connect(m); o.start(t); o.stop(t+d); oscs.push(o);});
+    }
+  </script>
+</body>
