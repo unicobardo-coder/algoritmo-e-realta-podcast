@@ -15,14 +15,14 @@
   <itunes:category text="Technology" />
   <itunes:image href="https://unicobardo-coder.github.io/algoritmo-e-realta-podcast/audio/cover.jpg" />
   <item>
-      <title>Il futuro del codice tra quantistica, IA autonoma e nuove regole</title>
-    <description>Benvenuti ad Algoritmo e Realtà, un posto dove affrontiamo in maniera semplice temi riguardanti l'intelligenza artificiale. Questo è un podcast di Luigi Schiavello. Se ti piace, per favore, metti mi piace o segui. Benvenuti a questo primo appuntamento dell'anno di Algoritmo e Realtà. È il primo gennaio 2027, e mentre molti di voi stanno giustamente smaltendo i festeggiamenti della notte scorsa, il...</description>
+      <title>Il codice del futuro: automazione totale e determinismo</title>
+    <description>Benvenuti ad Algoritmo e Realtà, un posto dove affrontiamo in maniera semplice temi riguardanti l'intelligenza artificiale. Questo è un podcast di Luigi Schiavello. Se ti piace, per favore, metti mi piace o segui. Benvenuti a questo primo appuntamento dell'anno con Algoritmo e Realtà. È il primo gennaio del 2027 e mentre il mondo si riprende dai festeggiamenti, il settore dell'ingegneria del softw...</description>
     <pubDate>Fri, 01 Jan 2027 07:00:00 +0000</pubDate>
     <guid isPermaLink="false">20270101_algoritmo-e-realta</guid>
-    <enclosure url="https://unicobardo-coder.github.io/algoritmo-e-realta-podcast/episodes/20270101_algoritmo-e-realta.mp3" length="4705196" type="audio/mpeg" />
+    <enclosure url="https://unicobardo-coder.github.io/algoritmo-e-realta-podcast/episodes/20270101_algoritmo-e-realta.mp3" length="4760876" type="audio/mpeg" />
     <itunes:episodeType>full</itunes:episodeType>
     <itunes:explicit>false</itunes:explicit>
-    <itunes:duration>294</itunes:duration>
+    <itunes:duration>297</itunes:duration>
     </item>
   <item>
       <title>Algoritmo e Realtà (30/12/2026)</title>

@@ -1,6 +1,6 @@
 {
-  "updated_at": "2027-01-01T07:46:52.625698+00:00",
-  "count": 4,
+  "updated_at": "2027-01-01T08:59:27.197212+00:00",
+  "count": 8,
   "items": [
     {
       "id": "1afc6affffc0237f",
@@ -36,6 +36,42 @@
       "source": "European Tech Policy Monitor",
       "url": "",
       "used_at": "2027-01-01T07:44:11.880006+00:00",
+      "episode": "20270101_algoritmo-e-realta.mp3"
+    },
+    {
+      "id": "06e6f04736ef2429",
+      "title": "Agentic CI/CD Pipelines: Quando l'agente autonomo gestisce il rilascio in produzione",
+      "summary": "Analisi dell'adozione massiva di agenti di IA capaci di orchestrare interi cicli di rilascio, monitorare i test di regressione e decidere autonomamente il roll-back in caso di anomalie sottili, ridefinendo il ruolo del DevOps Engineer.",
+      "source": "The New Stack",
+      "url": "",
+      "used_at": "2027-01-01T08:56:34.303936+00:00",
+      "episode": "20270101_algoritmo-e-realta.mp3"
+    },
+    {
+      "id": "446a9458ea62bce5",
+      "title": "Deterministic LLMs: Eliminare la stocasticità nei sistemi critici di ingegneria del software",
+      "summary": "Nuovi framework di inferenza che garantiscono output binari e riproducibili dai Large Language Models, aprendo finalmente la strada al loro utilizzo nella generazione certificata di codice per dispositivi medicali e automotive.",
+      "source": "ACM Queue",
+      "url": "",
+      "used_at": "2027-01-01T08:56:34.303936+00:00",
+      "episode": "20270101_algoritmo-e-realta.mp3"
+    },
+    {
+      "id": "b1487cf80d396948",
+      "title": "Hardware-In-The-Loop per Edge AI: Validazione in tempo reale di reti neurali automotive",
+      "summary": "Le ultime metodologie ingegneristiche per testare la latenza e la robustezza dei modelli di computer vision su silicio custom prima del deployment sui veicoli a guida autonoma di Livello 4.",
+      "source": "IEEE Spectrum",
+      "url": "",
+      "used_at": "2027-01-01T08:56:34.303936+00:00",
+      "episode": "20270101_algoritmo-e-realta.mp3"
+    },
+    {
+      "id": "432c47eaed57d139",
+      "title": "La fine del technical debt invisibile: Mappatura semantica automatica dei sistemi distribuiti",
+      "summary": "Come le nuove piattaforme di code intelligence analizzano l'entropia strutturale e la complessità ciclomatica in tempo reale, prevenendo il degrado sistemico prima che impatti sulla disponibilità dei microservizi.",
+      "source": "InfoQ",
+      "url": "",
+      "used_at": "2027-01-01T08:56:34.303936+00:00",
       "episode": "20270101_algoritmo-e-realta.mp3"
     }
   ]
