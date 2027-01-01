@@ -1,0 +1,42 @@
+{
+  "updated_at": "2027-01-01T16:18:28.805530+00:00",
+  "count": 4,
+  "items": [
+    {
+      "id": "9dbae7f9a60adc35",
+      "title": "Agenti autonomi di IA per il revamping del software legacy COBOL",
+      "summary": "Nel settore bancario e della pubblica amministrazione, l'uso di agenti di IA multimodali capaci di comprendere, riscrivere e testare in autonomia codebase COBOL obsolete ha raggiunto il 98% di affidabilità, riducendo drasticamente il debito tecnico accumulato nei decenni passati.",
+      "source": "Journal of Software Engineering and Automation",
+      "url": "",
+      "used_at": "2027-01-01T16:14:52.415707+00:00",
+      "episode": "20270101_algoritmo-e-realta.mp3"
+    },
+    {
+      "id": "c655006fd5b41f89",
+      "title": "Automazione e resilienza: la gestione predittiva dei blackout nelle reti energetiche basata su LLM",
+      "summary": "I gestori delle reti di trasmissione elettrica europea hanno integrato modelli linguistici di grandi dimensioni per analizzare in tempo reale i flussi di dati IoT e prevenire micro-interruzioni di corrente, anticipando guasti fisici complessi grazie a simulazioni di sciame.",
+      "source": "IEEE Transactions on Smart Grid",
+      "url": "",
+      "used_at": "2027-01-01T16:14:52.415707+00:00",
+      "episode": "20270101_algoritmo-e-realta.mp3"
+    },
+    {
+      "id": "fe3452c15634826f",
+      "title": "Il protocollo di affidabilità universale per i sistemi multi-agente autonomi",
+      "summary": "Viene introdotto un nuovo standard industriale open-source per la verifica formale del comportamento dei sistemi di IA distribuiti, garantendo che gli agenti autonomi non entrino in loop catastrofici o deadlock operativi in scenari critici.",
+      "source": "ACM Computing Surveys",
+      "url": "",
+      "used_at": "2027-01-01T16:14:52.415707+00:00",
+      "episode": "20270101_algoritmo-e-realta.mp3"
+    },
+    {
+      "id": "2734eb40a3894d15",
+      "title": "Sviluppo software zero-shot: il passaggio dai prompt ai requisiti di sistema formali",
+      "summary": "I moderni ambienti di sviluppo integrato (IDE) basati su IA non generano più solo singoli frammenti di codice, ma traducono specifiche di business di alto livello direttamente in architetture software scalabili e testate per la sicurezza informatica by-design.",
+      "source": "Communications of the ACM",
+      "url": "",
+      "used_at": "2027-01-01T16:14:52.415707+00:00",
+      "episode": "20270101_algoritmo-e-realta.mp3"
+    }
+  ]
+}
