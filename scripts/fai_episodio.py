@@ -26,7 +26,7 @@ PODCAST_TITLE = os.environ.get("PODCAST_TITLE", "Algoritmo e Realtà")
 TEXT_MODEL = os.environ.get("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite")
 TTS_MODEL = os.environ.get("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
 TTS_FALLBACK_MODEL = os.environ.get("GEMINI_TTS_FALLBACK_MODEL", "")
-TTS_VOICE = os.environ.get("GEMINI_TTS_VOICE", "Fenrir"
+TTS_VOICE = os.environ.get("GEMINI_TTS_VOICE", "Fenrir")
 API_VERSION = os.environ.get("GEMINI_API_VERSION", "v1beta")
 
 EPISODES_DIR = Path(os.environ.get("EPISODES_DIR", "episodes"))
@@ -454,11 +454,38 @@ def _probe_duration(media_path: Path) -> float:
     return float(json.loads(out)["format"]["duration"])
 
 
-def _normalize_to_wav(input_path: Path, output_wav: Path, max_sec: float | None = None) -> None:
+def _normalize_to_wav(
+    input_path: Path,
+    output_wav: Path,
+    max_sec: float | None = None,
+    fade_in_sec: float = 0.0,
+    fade_out_sec: float = 0.0,
+) -> None:
+    effective_dur = _probe_duration(input_path) if max_sec is None else min(_probe_duration(input_path), max_sec)
+    filters: list[str] = []
+
+    if fade_in_sec > 0:
+        filters.append(f"afade=t=in:st=0:d={min(fade_in_sec, effective_dur / 2):.3f}")
+    if fade_out_sec > 0 and max_sec is not None:
+        start_fade = max(0.0, effective_dur - fade_out_sec)
+        filters.append(f"afade=t=out:st={start_fade:.3f}:d={min(fade_out_sec, effective_dur):.3f}")
+
+    filters.append("loudnorm=I=-16:TP=-1.5:LRA=11")
+
     cmd = ["ffmpeg", "-y", "-i", str(input_path)]
     if max_sec is not None:
         cmd += ["-t", f"{max_sec:.3f}"]
-    cmd += ["-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", str(output_wav)]
+    cmd += [
+        "-af",
+        ",".join(filters),
+        "-ac",
+        "1",
+        "-ar",
+        "24000",
+        "-c:a",
+        "pcm_s16le",
+        str(output_wav),
+    ]
     subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
@@ -477,13 +504,16 @@ def assemble_mp3(
         if intro_path.exists() and intro_path.stat().st_size > 0:
             intro_dur = _probe_duration(intro_path)
             intro_wav = norm_dir / "000_intro.wav"
+            capped_intro = min(intro_dur, 30.0)
             _normalize_to_wav(
                 intro_path,
                 intro_wav,
                 max_sec=30.0 if intro_dur > 30.25 else None,
+                fade_in_sec=1.0,
+                fade_out_sec=2.0 if capped_intro > 3.0 else 0.0,
             )
             ordered_wavs.append(intro_wav)
-            print(f"[audio] Intro inclusa: {intro_path} ({min(intro_dur, 30.0):.1f}s)")
+            print(f"[audio] Intro inclusa: {intro_path} ({capped_intro:.1f}s)")
         else:
             print(f"[audio] Avviso: intro non trovata ({intro_path})")
 
@@ -495,13 +525,16 @@ def assemble_mp3(
         if outro_path.exists() and outro_path.stat().st_size > 0:
             outro_dur = _probe_duration(outro_path)
             outro_wav = norm_dir / "999_outro.wav"
+            capped_outro = min(outro_dur, 10.0)
             _normalize_to_wav(
                 outro_path,
                 outro_wav,
                 max_sec=10.0 if outro_dur > 10.25 else None,
+                fade_in_sec=0.5,
+                fade_out_sec=2.0 if capped_outro > 3.0 else 0.0,
             )
             ordered_wavs.append(outro_wav)
-            print(f"[audio] Outro inclusa: {outro_path} ({min(outro_dur, 10.0):.1f}s)")
+            print(f"[audio] Outro inclusa: {outro_path} ({capped_outro:.1f}s)")
         else:
             print(f"[audio] Avviso: outro non trovata ({outro_path})")
 
