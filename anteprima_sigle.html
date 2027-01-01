@@ -1,18 +1,257 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<body style="font-family:system-ui;background:#0f172a;color:#f8fafc;padding:24px">
-  <h2>Algoritmo e Realtà</h2>
-  <button onclick="go([110,164.81,220],30,2,3.5)" style="padding:14px 18px;font-size:16px">Intro 30s</button>
-  <button onclick="go([110,220],10,.6,3.5)" style="padding:14px 18px;font-size:16px;margin-left:8px">Outro 10s</button>
-  <button onclick="stopA()" style="padding:14px 18px;font-size:16px;margin-left:8px">Stop</button>
-  <script>
-    let ctx, oscs=[];
-    function stopA(){oscs.forEach(o=>{try{o.stop()}catch(_){}});oscs=[];if(ctx){ctx.close();ctx=null;}}
-    function go(fs,d,fi,fo){
-      stopA(); ctx=new AudioContext(); const t=ctx.currentTime;
-      const m=ctx.createGain(); m.gain.setValueAtTime(.001,t); m.gain.linearRampToValueAtTime(.35,t+fi);
-      m.gain.setValueAtTime(.35,t+Math.max(fi,d-fo)); m.gain.linearRampToValueAtTime(.001,t+d); m.connect(ctx.destination);
-      fs.forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain(); o.frequency.value=f; g.gain.value=.5/(i+1);
-        o.connect(g); g.connect(m); o.start(t); o.stop(t+d); oscs.push(o);});
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Anteprima Sigle - Algoritmo e Realtà</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --danger: #f87171;
     }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .card {
+      width: min(460px, 92vw);
+      background: var(--card);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.25rem;
+    }
+    p {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    button {
+      flex: 1 1 130px;
+      padding: 12px 14px;
+      border: 0;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--accent);
+      color: #082f49;
+    }
+    button.stop {
+      background: var(--danger);
+      color: #450a0a;
+    }
+    button.secondary {
+      background: #334155;
+      color: var(--text);
+    }
+    .status {
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-bottom: 8px;
+      min-height: 1.2em;
+    }
+    .bar {
+      height: 8px;
+      background: #0f172a;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar > div {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.1s linear;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Algoritmo e Realtà</h1>
+    <p>Anteprima sintetica delle sigle (110 Hz, 164.81 Hz, 220 Hz) con fade in/out.</p>
+
+    <div class="row">
+      <button id="playIntro">Ascolta Intro (30s)</button>
+      <button id="playOutro">Ascolta Outro (10s)</button>
+      <button id="stop" class="stop">Stop</button>
+    </div>
+
+    <div class="row">
+      <button id="dlIntro" class="secondary">Scarica intro_test.wav</button>
+      <button id="dlOutro" class="secondary">Scarica outro_test.wav</button>
+    </div>
+
+    <div id="status" class="status">Pronto</div>
+    <div class="bar"><div id="progress"></div></div>
+  </main>
+
+  <script>
+    const INTRO_CFG = {
+      name: "Intro",
+      freqs: [110, 164.81, 220],
+      gains: [0.6, 0.4, 0.25],
+      duration: 30,
+      fadeIn: 2.0,
+      fadeOut: 3.5,
+      file: "intro_test.wav",
+    };
+
+    const OUTRO_CFG = {
+      name: "Outro",
+      freqs: [110, 220],
+      gains: [0.6, 0.35],
+      duration: 10,
+      fadeIn: 0.6,
+      fadeOut: 3.5,
+      file: "outro_test.wav",
+    };
+
+    let ctx = null;
+    let nodes = [];
+    let rafId = null;
+
+    const statusEl = document.getElementById("status");
+    const progressEl = document.getElementById("progress");
+
+    function stopAll() {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = null;
+      nodes.forEach(n => { try { n.stop(); } catch (_) {} });
+      nodes = [];
+      if (ctx) {
+        ctx.close().catch(() => {});
+        ctx = null;
+      }
+      progressEl.style.width = "0%";
+      statusEl.textContent = "Fermato";
+    }
+
+    function playChord(cfg) {
+      stopAll();
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      ctx = new AudioCtx();
+      const now = ctx.currentTime;
+
+      const master = ctx.createGain();
+      master.gain.setValueAtTime(0.0001, now);
+      master.gain.linearRampToValueAtTime(0.35, now + cfg.fadeIn);
+      master.gain.setValueAtTime(0.35, now + Math.max(cfg.fadeIn, cfg.duration - cfg.fadeOut));
+      master.gain.linearRampToValueAtTime(0.0001, now + cfg.duration);
+      master.connect(ctx.destination);
+
+      cfg.freqs.forEach((f, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(f, now);
+        g.gain.setValueAtTime(cfg.gains[i], now);
+        osc.connect(g);
+        g.connect(master);
+        osc.start(now);
+        osc.stop(now + cfg.duration);
+        nodes.push(osc);
+      });
+
+      const startMs = performance.now();
+      const totalMs = cfg.duration * 1000;
+
+      function tick(ts) {
+        const elapsed = ts - startMs;
+        const pct = Math.min(100, (elapsed / totalMs) * 100);
+        const left = Math.max(0, (totalMs - elapsed) / 1000).toFixed(1);
+        progressEl.style.width = pct + "%";
+        statusEl.textContent = `${cfg.name} in riproduzione — restano ${left}s`;
+        if (elapsed < totalMs && ctx) {
+          rafId = requestAnimationFrame(tick);
+        } else if (ctx) {
+          stopAll();
+          statusEl.textContent = `${cfg.name} completata`;
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    }
+
+    function encodeWavMono24k(samples, sampleRate = 24000) {
+      const buffer = new ArrayBuffer(44 + samples.length * 2);
+      const view = new DataView(buffer);
+      const writeStr = (off, str) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+      };
+      writeStr(0, "RIFF");
+      view.setUint32(4, 36 + samples.length * 2, true);
+      writeStr(8, "WAVE");
+      writeStr(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, "data");
+      view.setUint32(40, samples.length * 2, true);
+
+      let offset = 44;
+      for (let i = 0; i < samples.length; i++) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+        offset += 2;
+      }
+      return new Blob([buffer], { type: "audio/wav" });
+    }
+
+    function downloadWav(cfg) {
+      const sampleRate = 24000;
+      const total = sampleRate * cfg.duration;
+      const out = new Float32Array(total);
+      const normGains = cfg.gains.map(g => g * 0.2);
+
+      for (let i = 0; i < total; i++) {
+        const t = i / sampleRate;
+        let env = 1;
+        if (t < cfg.fadeIn) env = t / cfg.fadeIn;
+        else if (t > cfg.duration - cfg.fadeOut) env = Math.max(0, (cfg.duration - t) / cfg.fadeOut);
+
+        let sample = 0;
+        for (let k = 0; k < cfg.freqs.length; k++) {
+          sample += Math.sin(2 * Math.PI * cfg.freqs[k] * t) * normGains[k];
+        }
+        out[i] = sample * env;
+      }
+
+      const blob = encodeWavMono24k(out, sampleRate);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = cfg.file;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      statusEl.textContent = `Scaricato ${cfg.file}`;
+    }
+
+    document.getElementById("playIntro").onclick = () => playChord(INTRO_CFG);
+    document.getElementById("playOutro").onclick = () => playChord(OUTRO_CFG);
+    document.getElementById("stop").onclick = stopAll;
+    document.getElementById("dlIntro").onclick = () => downloadWav(INTRO_CFG);
+    document.getElementById("dlOutro").onclick = () => downloadWav(OUTRO_CFG);
   </script>
 </body>
+</html>
