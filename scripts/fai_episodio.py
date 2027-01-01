@@ -33,6 +33,8 @@ EPISODES_DIR = Path(os.environ.get("EPISODES_DIR", "episodes"))
 NEWS_HISTORY_PATH = Path(
     os.environ.get("NEWS_HISTORY_PATH", str(EPISODES_DIR / "used_news.json"))
 )
+INTRO_MP3 = Path(os.environ.get("INTRO_MP3", "audio/intro.mp3"))
+OUTRO_MP3 = Path(os.environ.get("OUTRO_MP3", "audio/outro.mp3"))
 
 MAX_CHUNK_CHARS = int(os.environ.get("TTS_MAX_CHARS", "2200"))
 CHUNK_PAUSE_SEC = float(os.environ.get("TTS_CHUNK_PAUSE_SEC", "25"))
@@ -435,38 +437,104 @@ def tts_chunk_to_wav(client: genai.Client, text: str) -> bytes:
         raise
 
 
-def assemble_mp3(wav_paths: list[Path], output_mp3: Path) -> None:
-    output_mp3.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        "w", suffix=".txt", delete=False, encoding="utf-8"
-    ) as concat_file:
-        for wav in wav_paths:
-            concat_file.write(f"file '{wav.resolve().as_posix()}'\n")
-        concat_path = Path(concat_file.name)
+def _probe_duration(media_path: Path) -> float:
+    out = subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "json",
+            str(media_path),
+        ],
+        text=True,
+    )
+    return float(json.loads(out)["format"]["duration"])
 
-    try:
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-y",
-                "-f",
-                "concat",
-                "-safe",
-                "0",
-                "-i",
-                str(concat_path),
-                "-codec:a",
-                "libmp3lame",
-                "-b:a",
-                "128k",
-                str(output_mp3),
-            ],
-            check=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-    finally:
-        concat_path.unlink(missing_ok=True)
+
+def _normalize_to_wav(input_path: Path, output_wav: Path, max_sec: float | None = None) -> None:
+    cmd = ["ffmpeg", "-y", "-i", str(input_path)]
+    if max_sec is not None:
+        cmd += ["-t", f"{max_sec:.3f}"]
+    cmd += ["-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", str(output_wav)]
+    subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
+def assemble_mp3(
+    wav_paths: list[Path],
+    output_mp3: Path,
+    intro_path: Path = INTRO_MP3,
+    outro_path: Path = OUTRO_MP3,
+) -> None:
+    output_mp3.parent.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory() as norm_dir_str:
+        norm_dir = Path(norm_dir_str)
+        ordered_wavs: list[Path] = []
+
+        if intro_path.exists() and intro_path.stat().st_size > 0:
+            intro_dur = _probe_duration(intro_path)
+            intro_wav = norm_dir / "000_intro.wav"
+            _normalize_to_wav(
+                intro_path,
+                intro_wav,
+                max_sec=30.0 if intro_dur > 30.25 else None,
+            )
+            ordered_wavs.append(intro_wav)
+            print(f"[audio] Intro inclusa: {intro_path} ({min(intro_dur, 30.0):.1f}s)")
+        else:
+            print(f"[audio] Avviso: intro non trovata ({intro_path})")
+
+        for i, wav in enumerate(wav_paths, start=1):
+            body_wav = norm_dir / f"body_{i:03d}.wav"
+            _normalize_to_wav(wav, body_wav)
+            ordered_wavs.append(body_wav)
+
+        if outro_path.exists() and outro_path.stat().st_size > 0:
+            outro_dur = _probe_duration(outro_path)
+            outro_wav = norm_dir / "999_outro.wav"
+            _normalize_to_wav(
+                outro_path,
+                outro_wav,
+                max_sec=10.0 if outro_dur > 10.25 else None,
+            )
+            ordered_wavs.append(outro_wav)
+            print(f"[audio] Outro inclusa: {outro_path} ({min(outro_dur, 10.0):.1f}s)")
+        else:
+            print(f"[audio] Avviso: outro non trovata ({outro_path})")
+
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".txt", delete=False, encoding="utf-8"
+        ) as concat_file:
+            for wav in ordered_wavs:
+                concat_file.write(f"file '{wav.resolve().as_posix()}'\n")
+            concat_path = Path(concat_file.name)
+
+        try:
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-y",
+                    "-f",
+                    "concat",
+                    "-safe",
+                    "0",
+                    "-i",
+                    str(concat_path),
+                    "-codec:a",
+                    "libmp3lame",
+                    "-b:a",
+                    "128k",
+                    str(output_mp3),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+        finally:
+            concat_path.unlink(missing_ok=True)
 
 
 def main() -> None:
@@ -510,7 +578,7 @@ def main() -> None:
                 time.sleep(CHUNK_PAUSE_SEC)
 
         mp3_path = EPISODES_DIR / f"{date_prefix}_algoritmo-e-realta.mp3"
-        assemble_mp3(wav_paths, mp3_path)
+        assemble_mp3(wav_paths, mp3_path, INTRO_MP3, OUTRO_MP3)
 
     txt_path = mp3_path.with_suffix(".txt")
     txt_path.write_text(f"Titolo: {title}\n\n{script}\n", encoding="utf-8")
