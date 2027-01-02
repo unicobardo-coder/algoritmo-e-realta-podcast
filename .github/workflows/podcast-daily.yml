@@ -69,9 +69,10 @@ jobs:
           python scripts/fai_episodio.py
 
       - name: Verify MP3 integrity and silence threshold
+        id: verify
         run: |
           python - <<'PY'
-          import glob, json, subprocess
+          import glob, json, os, subprocess
 
           files = sorted(glob.glob("episodes/*_algoritmo-e-realta.mp3"))
           if not files:
@@ -99,6 +100,10 @@ jobs:
           print(f"[verify] silences_detected={len(silences)}")
           for s in silences:
               print(" ", s)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"latest_mp3={latest}\n")
+              fh.write(f"latest_name={os.path.basename(latest)}\n")
           PY
 
       - name: Upload episode artifact
@@ -120,8 +125,9 @@ jobs:
           git commit -m "chore(podcast): add daily episode $(date -u +%Y-%m-%d)"
           git pull --rebase origin main
           git push origin main
+
       - name: Send episode via email
-        if: always() && steps.verify.outcome == 'success'
+        if: success()
         uses: dawidd6/action-send-mail@v3
         with:
           server_address: smtp.gmail.com
@@ -129,8 +135,8 @@ jobs:
           secure: true
           username: ${{ secrets.MAIL_USERNAME }}
           password: ${{ secrets.MAIL_PASSWORD }}
-          subject: "Algoritmo e Realtà — Episodio $(date -u +%Y-%m-%d)"
+          subject: "Algoritmo e Realtà — ${{ steps.verify.outputs.latest_name }}"
           to: ${{ secrets.MAIL_TO }}
           from: ${{ secrets.MAIL_USERNAME }}
-          body: "In allegato l'episodio giornaliero di Algoritmo e Realtà."
-          attachments: episodes/$(date -u +%Y%m%d)_algoritmo-e-realta.mp3
+          body: "In allegato l'ultimo episodio di Algoritmo e Realtà: ${{ steps.verify.outputs.latest_name }}"
+          attachments: ${{ steps.verify.outputs.latest_mp3 }}
