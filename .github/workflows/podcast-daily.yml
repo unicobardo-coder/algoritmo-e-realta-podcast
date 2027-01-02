@@ -133,10 +133,10 @@ jobs:
           server_address: smtp.gmail.com
           server_port: 465
           secure: true
-          username: ${{ secrets.MAIL_USERNAME }}
-          password: ${{ secrets.MAIL_PASSWORD }}
-          subject: "Algoritmo e Realtà — ${{ steps.verify.outputs.latest_name }}"
+          username: ${{ secrets.SMTP_EMAIL }}
+          password: ${{ secrets.SMTP_APP_PASSWORD }}
+          from: ${{ secrets.SMTP_EMAIL }}
           to: ${{ secrets.MAIL_TO }}
-          from: ${{ secrets.MAIL_USERNAME }}
+          subject: "Algoritmo e Realtà — ${{ steps.verify.outputs.latest_name }}"
           body: "In allegato l'ultimo episodio di Algoritmo e Realtà: ${{ steps.verify.outputs.latest_name }}"
           attachments: ${{ steps.verify.outputs.latest_mp3 }}
