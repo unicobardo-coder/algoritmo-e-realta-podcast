@@ -1,6 +1,6 @@
 {
-  "updated_at": "2027-01-01T16:18:28.805530+00:00",
-  "count": 4,
+  "updated_at": "2027-01-02T07:21:01.393886+00:00",
+  "count": 8,
   "items": [
     {
       "id": "9dbae7f9a60adc35",
@@ -37,6 +37,42 @@
       "url": "",
       "used_at": "2027-01-01T16:14:52.415707+00:00",
       "episode": "20270101_algoritmo-e-realta.mp3"
+    },
+    {
+      "id": "7819b38e40439b41",
+      "title": "Sintesi del codice a zero bug: l'era della verifica formale end-to-end tramite modelli di linguaggio",
+      "summary": "Analisi di come i nuovi strumenti di ingegneria del software integrano teoremi automatici direttamente nei compilatori guidati da IA, garantendo l'assenza totale di vulnerabilità logiche prima del rilascio in produzione.",
+      "source": "ACM Transactions on Software Engineering",
+      "url": "",
+      "used_at": "2027-01-02T07:18:21.974178+00:00",
+      "episode": "20270102_algoritmo-e-realta.mp3"
+    },
+    {
+      "id": "c3c7f9482c9e2df7",
+      "title": "Resilienza quantistica e IA: la transizione automatizzata delle chiavi crittografiche nei sistemi distribuiti",
+      "summary": "Come gli algoritmi di automazione predittiva gestiscono la migrazione in tempo reale delle infrastrutture cloud verso standard crittografici post-quantistici senza interruzioni di servizio.",
+      "source": "IEEE Security & Privacy",
+      "url": "",
+      "used_at": "2027-01-02T07:18:21.974178+00:00",
+      "episode": "20270102_algoritmo-e-realta.mp3"
+    },
+    {
+      "id": "36336d685b638bdf",
+      "title": "Auto-guarigione delle pipeline CI/CD: quando l'IA corregge i fallimenti architetturali in autonomia",
+      "summary": "Esame dei recenti agenti di Continuous Integration capaci di riscrivere script di deployment complessi e risolvere conflitti di dipendenza sistemici senza l'intervento umano.",
+      "source": "The New Stack",
+      "url": "",
+      "used_at": "2027-01-02T07:18:21.974178+00:00",
+      "episode": "20270102_algoritmo-e-realta.mp3"
+    },
+    {
+      "id": "11775a74d1502ac8",
+      "title": "La governance dei dataset sintetici: affidabilità e prevenzione del collasso modello nei sistemi critici",
+      "summary": "Approfondimento sulle metodologie di validazione rigorosa dei dati sintetici utilizzati per addestrare IA ad alta affidabilità nei settori aerospaziale e medicale.",
+      "source": "Nature Machine Intelligence",
+      "url": "",
+      "used_at": "2027-01-02T07:18:21.974178+00:00",
+      "episode": "20270102_algoritmo-e-realta.mp3"
     }
   ]
 }
